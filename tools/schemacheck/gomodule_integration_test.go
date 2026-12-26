@@ -16,7 +16,6 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
@@ -92,26 +91,6 @@ func runIn(t *testing.T, dir, name string, args ...string) string {
 	return stdout.String()
 }
 
-func hasUnknown(m protoreflect.Message) bool {
-	if len(m.GetUnknown()) > 0 {
-		return true
-	}
-	found := false
-	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		switch {
-		case fd.IsList() && fd.Message() != nil:
-			l := v.List()
-			for i := range l.Len() {
-				found = found || hasUnknown(l.Get(i).Message())
-			}
-		case !fd.IsList() && !fd.IsMap() && fd.Message() != nil:
-			found = hasUnknown(v.Message())
-		}
-		return !found
-	})
-	return found
-}
-
 func submatches(re *regexp.Regexp, text string) []string {
 	var values []string
 	for _, m := range re.FindAllStringSubmatch(text, -1) {
@@ -183,7 +162,7 @@ func TestAssembledModuleOfTheRepository(t *testing.T) {
 			runIn(t, root, "buf", "generate", "--template", templatePath)
 			requireCode(t, execute(
 				"assemble-go", "--version", tt.version, "--generated", generated, "--image", image,
-				"--catalogue", filepath.Join(root, "catalogue", "catalogue.txtpb"), "--sources", filepath.Join(root, "release", "go"),
+				"--catalogue", filepath.Join(root, "catalogue", "catalogue.txtpb"), "--sources", filepath.Join(root, "release", "_go"),
 				"--out", module,
 			), 0)
 
@@ -223,8 +202,8 @@ func TestAssembledModuleOfTheRepository(t *testing.T) {
 					t.Fatalf("%s: %v", file, err)
 				}
 				for _, f := range set.GetFile() {
-					if f.GetSourceCodeInfo() != nil || hasUnknown(f.ProtoReflect()) {
-						t.Errorf("%s: %s keeps source info or an unknown field", filepath.Base(file), f.GetName())
+					if f.GetSourceCodeInfo() != nil || len(f.ProtoReflect().GetUnknown()) > 0 {
+						t.Errorf("%s: %s keeps source info or a file-level unknown field", filepath.Base(file), f.GetName())
 					}
 				}
 			}

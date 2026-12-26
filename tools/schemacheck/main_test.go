@@ -140,6 +140,16 @@ func requireCode(t *testing.T, got result, want int) {
 	}
 }
 
+func requireProblemsOnStderr(t *testing.T, got result, want string) {
+	t.Helper()
+	if got.stdout != "" {
+		t.Errorf("stdout = %q, want it empty: stdout carries data only", got.stdout)
+	}
+	if got.stderr != want {
+		t.Errorf("stderr = %q, want %q", got.stderr, want)
+	}
+}
+
 func TestRunDispatch(t *testing.T) {
 	t.Run("no arguments", func(t *testing.T) {
 		got := execute()
@@ -276,17 +286,14 @@ func TestRunCatalogue(t *testing.T) {
 		}
 	})
 
-	t.Run("a problem is printed on stdout with exit 1", func(t *testing.T) {
+	t.Run("a problem is printed on stderr with exit 1 and nothing on stdout", func(t *testing.T) {
 		f := newCatalogueFixture(t)
 		writeFile(t, filepath.Dir(f.catalogue), "catalogue.txtpb", []byte(strings.Replace(validCatalogue, goodSHA, "short", 1)))
 
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		want := f.catalogue + ": entry 1 (vendor \"antigravity\", app_version \"1.6.4\"): source_sha256 \"short\" is not 64 lowercase hexadecimal characters\n"
-		if got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.catalogue+": entry 1 (vendor \"antigravity\", app_version \"1.6.4\"): source_sha256 \"short\" is not 64 lowercase hexadecimal characters\n")
 	})
 
 	t.Run("every unreadable input is reported", func(t *testing.T) {
@@ -299,9 +306,7 @@ func TestRunCatalogue(t *testing.T) {
 		want := missing("no.binpb") + ": cannot read: no such file or directory\n" +
 			missing("no.txtpb") + ": cannot read: no such file or directory\n" +
 			missing("no-proto") + ": cannot read: no such file or directory\n"
-		if got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, want)
 	})
 
 	t.Run("a proto root that is a file", func(t *testing.T) {
@@ -311,9 +316,7 @@ func TestRunCatalogue(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.protoRoot + ": is not a directory\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.protoRoot+": is not a directory\n")
 	})
 
 	t.Run("an image that is not a protobuf", func(t *testing.T) {
@@ -323,8 +326,8 @@ func TestRunCatalogue(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if !strings.HasPrefix(got.stdout, f.image+": ") || strings.Count(got.stdout, "\n") != 1 {
-			t.Errorf("stdout = %q, want one line naming the image", got.stdout)
+		if got.stdout != "" || !strings.HasPrefix(got.stderr, f.image+": ") || strings.Count(got.stderr, "\n") != 1 {
+			t.Errorf("stdout = %q, stderr = %q, want nothing on stdout and one line naming the image on stderr", got.stdout, got.stderr)
 		}
 	})
 
@@ -335,8 +338,8 @@ func TestRunCatalogue(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if !strings.Contains(got.stdout, "revision directory "+f.protoRoot+"/"+revisionDir+" does not exist") {
-			t.Errorf("stdout = %q", got.stdout)
+		if got.stdout != "" || !strings.Contains(got.stderr, "revision directory "+f.protoRoot+"/"+revisionDir+" does not exist") {
+			t.Errorf("stdout = %q, stderr = %q, want the problem on stderr only", got.stdout, got.stderr)
 		}
 	})
 }
@@ -377,9 +380,7 @@ func TestRunFrozen(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 0)
-		if want := f.base + " does not exist: no release to compare against\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.base+" does not exist: no release to compare against\n")
 	})
 
 	t.Run("a missing base still needs every flag", func(t *testing.T) {
@@ -393,10 +394,7 @@ func TestRunFrozen(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		want := f.head + "/" + revisionDir + "/a.proto: file of released revision " + revisionDir + " was changed\n"
-		if got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.head+"/"+revisionDir+"/a.proto: file of released revision "+revisionDir+" was changed\n")
 	})
 
 	t.Run("a removed entry and directory need allow-removal", func(t *testing.T) {
@@ -410,12 +408,12 @@ func TestRunFrozen(t *testing.T) {
 		with := execute(f.args("--allow-removal")...)
 
 		requireCode(t, without, 1)
-		if strings.Count(without.stdout, "(--allow-removal)") != 2 {
-			t.Errorf("stdout = %q, want an entry and a directory problem", without.stdout)
+		if without.stdout != "" || strings.Count(without.stderr, "(--allow-removal)") != 2 {
+			t.Errorf("stdout = %q, stderr = %q, want an entry and a directory problem on stderr only", without.stdout, without.stderr)
 		}
 		requireCode(t, with, 0)
-		if with.stdout != "" {
-			t.Errorf("stdout = %q, want empty", with.stdout)
+		if with.stdout != "" || with.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want both empty", with.stdout, with.stderr)
 		}
 	})
 
@@ -426,9 +424,7 @@ func TestRunFrozen(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.base + ": is not a directory\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.base+": is not a directory\n")
 	})
 
 	t.Run("a missing head and unreadable catalogues are all reported", func(t *testing.T) {
@@ -444,9 +440,7 @@ func TestRunFrozen(t *testing.T) {
 		want := f.head + ": cannot read: no such file or directory\n" +
 			f.baseCatalogue + ": cannot read: no such file or directory\n" +
 			f.headCatalogue + ": cannot read: no such file or directory\n"
-		if got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, want)
 	})
 }
 
@@ -528,11 +522,80 @@ func TestRunReleaseVersion(t *testing.T) {
 	t.Run("a breaking change at the same major is a problem that prints no version", func(t *testing.T) {
 		got := execute(newReleaseFixture(t).args("--last-tag", "v0.3.1", "--breaking")...)
 		requireCode(t, got, 1)
-		if versionLine.MatchString(got.stdout) || got.stdout == "none\n" {
-			t.Errorf("stdout = %q, want a problem line, not a version", got.stdout)
+		if got.stdout != "" {
+			t.Errorf("stdout = %q, want it empty: no version, no problem text", got.stdout)
 		}
-		if !strings.Contains(got.stdout, "buf breaking reports a breaking change since v0.3.1") || strings.Count(got.stdout, "\n") != 1 {
-			t.Errorf("stdout = %q", got.stdout)
+		if !strings.Contains(got.stderr, "buf breaking reports a breaking change since v0.3.1") || strings.Count(got.stderr, "\n") != 1 {
+			t.Errorf("stderr = %q, want one breaking-change problem", got.stderr)
+		}
+	})
+
+	t.Run("a generation change with identical snapshots prints the next patch and nothing else", func(t *testing.T) {
+		f := newReleaseFixture(t)
+		writeFile(t, filepath.Dir(f.versionMajor), "VERSION_MAJOR", []byte("1\n"))
+
+		got := execute(f.args("--last-tag", "v1.4.2", "--generation-changed")...)
+
+		requireCode(t, got, 0)
+		if got.stdout != "v1.4.3\n" || got.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want %q and nothing", got.stdout, got.stderr, "v1.4.3\n")
+		}
+	})
+
+	t.Run("the same snapshots without the flag print none", func(t *testing.T) {
+		f := newReleaseFixture(t)
+		writeFile(t, filepath.Dir(f.versionMajor), "VERSION_MAJOR", []byte("1\n"))
+
+		got := execute(f.args("--last-tag", "v1.4.2")...)
+
+		requireCode(t, got, 0)
+		if got.stdout != "none\n" || got.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want %q and nothing", got.stdout, got.stderr, "none\n")
+		}
+	})
+
+	t.Run("a generation change together with a contract change prints the next minor", func(t *testing.T) {
+		f := newReleaseFixture(t, catalogueProto(), vendorProto("added"))
+		writeFile(t, filepath.Dir(f.versionMajor), "VERSION_MAJOR", []byte("1\n"))
+
+		got := execute(f.args("--last-tag", "v1.4.2", "--generation-changed")...)
+
+		requireCode(t, got, 0)
+		if got.stdout != "v1.5.0\n" || got.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want %q and nothing", got.stdout, got.stderr, "v1.5.0\n")
+		}
+	})
+
+	t.Run("a generation change is ignored without a last tag", func(t *testing.T) {
+		got := execute("release-version", "--version-major", writeFile(t, t.TempDir(), "VERSION_MAJOR", []byte("1\n")), "--generation-changed")
+
+		requireCode(t, got, 0)
+		if got.stdout != "v1.0.0\n" || got.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want %q and nothing", got.stdout, got.stderr, "v1.0.0\n")
+		}
+	})
+
+	t.Run("a generation change is ignored when the major is raised", func(t *testing.T) {
+		f := newReleaseFixture(t)
+		writeFile(t, filepath.Dir(f.versionMajor), "VERSION_MAJOR", []byte("2\n"))
+
+		got := execute(f.args("--last-tag", "v1.4.2", "--generation-changed")...)
+
+		requireCode(t, got, 0)
+		if got.stdout != "v2.0.0\n" || got.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want %q and nothing", got.stdout, got.stderr, "v2.0.0\n")
+		}
+	})
+
+	t.Run("a breaking change is still refused with a generation change", func(t *testing.T) {
+		f := newReleaseFixture(t)
+		writeFile(t, filepath.Dir(f.versionMajor), "VERSION_MAJOR", []byte("1\n"))
+
+		got := execute(f.args("--last-tag", "v1.4.2", "--breaking", "--generation-changed")...)
+
+		requireCode(t, got, 1)
+		if got.stdout != "" || !strings.Contains(got.stderr, "buf breaking reports a breaking change since v1.4.2") {
+			t.Errorf("stdout = %q, stderr = %q, want the breaking problem on stderr only", got.stdout, got.stderr)
 		}
 	})
 
@@ -549,8 +612,8 @@ func TestRunReleaseVersion(t *testing.T) {
 	t.Run("a VERSION_MAJOR with the wrong shape", func(t *testing.T) {
 		got := execute("release-version", "--version-major", writeFile(t, t.TempDir(), "VERSION_MAJOR", []byte("0")))
 		requireCode(t, got, 1)
-		if versionLine.MatchString(got.stdout) || !strings.Contains(got.stdout, "VERSION_MAJOR: holds") {
-			t.Errorf("stdout = %q, want a problem naming the file", got.stdout)
+		if got.stdout != "" || versionLine.MatchString(got.stderr) || !strings.Contains(got.stderr, "VERSION_MAJOR: holds") {
+			t.Errorf("stdout = %q, stderr = %q, want a problem naming the file on stderr only", got.stdout, got.stderr)
 		}
 	})
 
@@ -558,9 +621,7 @@ func TestRunReleaseVersion(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "VERSION_MAJOR")
 		got := execute("release-version", "--version-major", missing)
 		requireCode(t, got, 1)
-		if want := missing + ": cannot read: no such file or directory\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, missing+": cannot read: no such file or directory\n")
 	})
 
 	t.Run("every unreadable snapshot file is reported when a tag is given", func(t *testing.T) {
@@ -577,9 +638,7 @@ func TestRunReleaseVersion(t *testing.T) {
 			missing("b.txtpb") + ": cannot read: no such file or directory\n" +
 			missing("h.binpb") + ": cannot read: no such file or directory\n" +
 			missing("h.txtpb") + ": cannot read: no such file or directory\n"
-		if got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, want)
 	})
 
 	t.Run("snapshot files are not read without a tag", func(t *testing.T) {
@@ -597,8 +656,8 @@ func TestRunReleaseVersion(t *testing.T) {
 	t.Run("an unparsable tag", func(t *testing.T) {
 		got := execute(newReleaseFixture(t).args("--last-tag", "0.3.1")...)
 		requireCode(t, got, 1)
-		if !strings.HasPrefix(got.stdout, "last tag: ") {
-			t.Errorf("stdout = %q, want a problem naming the last tag", got.stdout)
+		if got.stdout != "" || !strings.HasPrefix(got.stderr, "last tag: ") {
+			t.Errorf("stdout = %q, stderr = %q, want a problem naming the last tag on stderr only", got.stdout, got.stderr)
 		}
 	})
 
@@ -656,9 +715,7 @@ func TestRunGoTemplate(t *testing.T) {
 		got := execute("go-template", "--template", missing, "--version", "v0.4.0", "--out", "X")
 
 		requireCode(t, got, 1)
-		if want := missing + ": cannot read: no such file or directory\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, missing+": cannot read: no such file or directory\n")
 	})
 
 	t.Run("a refused template is named", func(t *testing.T) {
@@ -667,17 +724,15 @@ func TestRunGoTemplate(t *testing.T) {
 		got := execute("go-template", "--template", template, "--version", "v0.4.0", "--out", "X")
 
 		requireCode(t, got, 1)
-		if want := template + ": is not a buf generation template of version v2\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, template+": is not a buf generation template of version v2\n")
 	})
 
 	t.Run("a version that is not a tag writes no template", func(t *testing.T) {
 		got := execute("go-template", "--template", repositoryTemplatePath, "--version", "0.4.0", "--out", "X")
 
 		requireCode(t, got, 1)
-		if !strings.HasPrefix(got.stdout, "version: ") || strings.Contains(got.stdout, "plugins:") || strings.Count(got.stdout, "\n") != 1 {
-			t.Errorf("stdout = %q, want one problem line naming the version", got.stdout)
+		if got.stdout != "" || !strings.HasPrefix(got.stderr, "version: ") || strings.Count(got.stderr, "\n") != 1 {
+			t.Errorf("stdout = %q, stderr = %q, want no template and one problem line naming the version on stderr", got.stdout, got.stderr)
 		}
 	})
 
@@ -892,9 +947,7 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.out + ": is not empty\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.out+": is not empty\n")
 		if tree := readTree(t, f.out); len(tree) != 1 || tree["keep.txt"] != "mine" {
 			t.Errorf("out now holds %q, want only keep.txt untouched", tree)
 		}
@@ -909,9 +962,7 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.out + ": is not empty\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.out+": is not empty\n")
 	})
 
 	t.Run("an out that is a file", func(t *testing.T) {
@@ -921,9 +972,7 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.out + ": is not a directory\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.out+": is not a directory\n")
 		if data, err := os.ReadFile(f.out); err != nil || string(data) != "x" {
 			t.Errorf("the file was changed: %q (%v)", data, err)
 		}
@@ -937,9 +986,7 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.out + ": cannot read: not a directory\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, f.out+": cannot read: not a directory\n")
 	})
 
 	t.Run("every unusable input is reported, in the order of the flags, and nothing is written", func(t *testing.T) {
@@ -959,9 +1006,7 @@ func TestRunAssembleGo(t *testing.T) {
 			missing("generated") + ": cannot read: no such file or directory\n" +
 			file + ": is not a directory\n" +
 			filepath.Dir(out) + ": is not empty\n"
-		if got.stdout != want {
-			t.Errorf("stdout =\n%s\nwant\n%s", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, want)
 	})
 
 	t.Run("a version that is not a tag writes nothing", func(t *testing.T) {
@@ -972,8 +1017,8 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(args...)
 
 		requireCode(t, got, 1)
-		if !strings.HasPrefix(got.stdout, "version: ") || strings.Count(got.stdout, "\n") != 1 {
-			t.Errorf("stdout = %q, want one problem line naming the version", got.stdout)
+		if got.stdout != "" || !strings.HasPrefix(got.stderr, "version: ") || strings.Count(got.stderr, "\n") != 1 {
+			t.Errorf("stdout = %q, stderr = %q, want one problem line naming the version on stderr only", got.stdout, got.stderr)
 		}
 		requireNothingWritten(t, f.out)
 	})
@@ -985,8 +1030,8 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.generated + "/" + revisionDir + "/step.pb.go: generated Go for an Antigravity revision"; !strings.Contains(got.stdout, want) {
-			t.Errorf("stdout = %q, want it to contain %q", got.stdout, want)
+		if want := f.generated + "/" + revisionDir + "/step.pb.go: generated Go for an Antigravity revision"; got.stdout != "" || !strings.Contains(got.stderr, want) {
+			t.Errorf("stdout = %q, stderr = %q, want stderr only, containing %q", got.stdout, got.stderr, want)
 		}
 		requireNothingWritten(t, f.out)
 	})
@@ -998,8 +1043,8 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := f.catalogue + ": does not parse as ergaleia.schemacatalogue.v1.Catalogue"; !strings.Contains(got.stdout, want) {
-			t.Errorf("stdout = %q, want it to contain %q", got.stdout, want)
+		if want := f.catalogue + ": does not parse as ergaleia.schemacatalogue.v1.Catalogue"; got.stdout != "" || !strings.Contains(got.stderr, want) {
+			t.Errorf("stdout = %q, stderr = %q, want stderr only, containing %q", got.stdout, got.stderr, want)
 		}
 		requireNothingWritten(t, f.out)
 	})
@@ -1012,9 +1057,7 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if want := "x/y: written by " + f.sources + ", lies below the file x written by " + f.generated + "\n"; got.stdout != want {
-			t.Errorf("stdout = %q, want %q", got.stdout, want)
-		}
+		requireProblemsOnStderr(t, got, "x/y: written by "+f.sources+", lies below the file x written by "+f.generated+"\n")
 		requireNothingWritten(t, f.out)
 	})
 
@@ -1029,8 +1072,8 @@ func TestRunAssembleGo(t *testing.T) {
 		got := execute(f.args()...)
 
 		requireCode(t, got, 1)
-		if !strings.Contains(got.stdout, "x/y: written by") || !strings.Contains(got.stdout, "lies below the file x") {
-			t.Errorf("stdout = %q, want the nesting problem", got.stdout)
+		if got.stdout != "" || !strings.Contains(got.stderr, "x/y: written by") || !strings.Contains(got.stderr, "lies below the file x") {
+			t.Errorf("stdout = %q, stderr = %q, want the nesting problem on stderr only", got.stdout, got.stderr)
 		}
 		if entries, err := os.ReadDir(f.out); err != nil || len(entries) != 0 {
 			t.Errorf("out holds %v (%v), want it still empty", entries, err)

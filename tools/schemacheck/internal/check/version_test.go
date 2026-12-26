@@ -99,7 +99,11 @@ func defaultFiles() []*descriptorpb.FileDescriptorProto {
 }
 
 func nextVersion(lastTag, major string, breaking bool, base, head check.Snapshot) (string, []check.Problem) {
-	return check.NextVersion(lastTag, check.File{Name: versionMajorName, Data: []byte(major)}, breaking, base, head)
+	return nextVersionWith(lastTag, major, check.Signals{Breaking: breaking}, base, head)
+}
+
+func nextVersionWith(lastTag, major string, signals check.Signals, base, head check.Snapshot) (string, []check.Problem) {
+	return check.NextVersion(lastTag, check.File{Name: versionMajorName, Data: []byte(major)}, signals, base, head)
 }
 
 func requireVersion(t *testing.T, got string, problems []check.Problem, want string) {
@@ -307,6 +311,79 @@ func TestNextVersionBumpsOnlyTheLowerParts(t *testing.T) {
 
 	got, problems = nextVersion("v0.0.0", "0\n", false, base, headPatch)
 	requireVersion(t, got, problems, "v0.0.1")
+}
+
+func TestNextVersionGenerationChanged(t *testing.T) {
+	var none check.Snapshot
+	generation := check.Signals{GenerationChanged: true}
+	cat := catalogueText(validEntry())
+	base := snapshotOf(t, "base", cat, defaultFiles()...)
+	identical := snapshotOf(t, "head", cat, defaultFiles()...)
+	added := vendorFile()
+	added.MessageType[0].Field = append(added.MessageType[0].Field, stringField("added", 2))
+	contractChange := snapshotOf(t, "head", cat, catalogueFile(), added)
+	whitespaceChange := snapshotOf(t, "head", cat+"\n", defaultFiles()...)
+
+	t.Run("identical snapshots release nothing without the signal", func(t *testing.T) {
+		got, problems := nextVersion("v1.4.2", "1\n", false, base, identical)
+		requireVersion(t, got, problems, "none")
+	})
+
+	t.Run("identical snapshots give the next patch with the signal", func(t *testing.T) {
+		got, problems := nextVersionWith("v1.4.2", "1\n", generation, base, identical)
+		requireVersion(t, got, problems, "v1.4.3")
+	})
+
+	t.Run("a contract change still gives the next minor", func(t *testing.T) {
+		got, problems := nextVersionWith("v1.4.2", "1\n", generation, base, contractChange)
+		requireVersion(t, got, problems, "v1.5.0")
+	})
+
+	t.Run("a patch-level change gives one patch bump, not two", func(t *testing.T) {
+		got, problems := nextVersionWith("v1.4.2", "1\n", generation, base, whitespaceChange)
+		requireVersion(t, got, problems, "v1.4.3")
+	})
+
+	t.Run("with no last tag the signal changes nothing", func(t *testing.T) {
+		for major, want := range map[string]string{"0\n": "v0.1.0", "1\n": "v1.0.0", "3\n": "v3.0.0"} {
+			got, problems := nextVersionWith("", major, generation, none, none)
+			requireVersion(t, got, problems, want)
+		}
+	})
+
+	t.Run("with a raised major the signal changes nothing and no snapshot is read", func(t *testing.T) {
+		got, problems := nextVersionWith("v1.4.2", "2\n", generation, none, none)
+		requireVersion(t, got, problems, "v2.0.0")
+	})
+
+	t.Run("a breaking change is still refused", func(t *testing.T) {
+		got, problems := nextVersionWith("v1.4.2", "1\n", check.Signals{Breaking: true, GenerationChanged: true}, base, identical)
+
+		requireProblems(t, problems, "VERSION_MAJOR: buf breaking reports a breaking change since v1.4.2; a breaking change needs VERSION_MAJOR raised")
+		if got != "" {
+			t.Errorf("version = %q, want none on a problem", got)
+		}
+	})
+
+	t.Run("a lowered major is still refused", func(t *testing.T) {
+		_, problems := nextVersionWith("v2.0.0", "1\n", generation, none, none)
+
+		requireProblems(t, problems, "below the major version 2")
+	})
+
+	t.Run("an unreadable snapshot is still a problem", func(t *testing.T) {
+		bad := check.Snapshot{
+			Image:     check.File{Name: "bad.binpb", Data: []byte{0xff, 0xff, 0xff}},
+			Catalogue: check.File{Name: "bad-catalogue.txtpb", Data: []byte(cat)},
+		}
+
+		got, problems := nextVersionWith("v1.4.2", "1\n", generation, bad, identical)
+
+		requireProblems(t, problems, "bad.binpb: decoding a binary FileDescriptorSet")
+		if got != "" {
+			t.Errorf("version = %q, want none on a problem", got)
+		}
+	})
 }
 
 func TestNextVersionUnreadableSnapshots(t *testing.T) {
