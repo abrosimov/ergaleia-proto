@@ -216,11 +216,12 @@ func AssembleGoModule(in GoModuleInputs) ([]File, []Problem) {
 	}
 	tree.add(catalogueOut, in.Catalogue.Data, in.Catalogue.Name)
 
+	slices.SortFunc(tree.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
 	problems = append(problems, tree.problems...)
+	problems = append(problems, tree.nestedUnderFiles()...)
 	if len(problems) > 0 {
 		return nil, problems
 	}
-	slices.SortFunc(tree.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
 	return tree.files, nil
 }
 
@@ -261,6 +262,21 @@ func (t *moduleTree) add(name string, data []byte, from string) {
 	}
 	t.origin[name] = from
 	t.files = append(t.files, File{Name: name, Data: data})
+}
+
+func (t *moduleTree) nestedUnderFiles() []Problem {
+	var problems []Problem
+	for _, f := range t.files {
+		for dir := path.Dir(f.Name); dir != "."; dir = path.Dir(dir) {
+			if from, isFile := t.origin[dir]; isFile {
+				problems = append(problems, Problem{
+					Where: f.Name,
+					What:  fmt.Sprintf("written by %s, lies below the file %s written by %s", t.origin[f.Name], dir, from),
+				})
+			}
+		}
+	}
+	return problems
 }
 
 func (t *moduleTree) addDir(dir Dir, reject func(name string) string) []Problem {
