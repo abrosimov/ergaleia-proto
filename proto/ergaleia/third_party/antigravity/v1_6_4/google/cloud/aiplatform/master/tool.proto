@@ -1,0 +1,185 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.google.cloud.aiplatform.master;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/cloud/aiplatform/master/media_metadata.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/cloud/aiplatform/master/openapi.proto";
+
+message CacheControl {
+  optional string ttl = 1;
+}
+
+message FunctionDeclaration {
+  string name = 1;
+  string description = 2;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema parameters = 3;
+  .google.protobuf.Value parameters_json_schema = 5;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema response = 4;
+  .google.protobuf.Value response_json_schema = 6;
+  bool enable_response_grounding = 7;
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionDeclaration.Behavior behavior = 8;
+  bool defer_loading = 9;
+  string short_description = 10;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionDeclaration.InterimResponse interim_response = 11;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.CacheControl cache_control = 12;
+  enum Behavior {
+    UNSPECIFIED = 0;
+    BLOCKING = 1;
+    NON_BLOCKING = 2;
+  }
+  enum InterimResponse {
+    INTERIM_RESPONSE_UNSPECIFIED = 0;
+    AUTO = 1;
+    ENABLED = 2;
+    DISABLED = 3;
+  }
+}
+
+message FunctionRemoval {
+  string name = 1;
+}
+
+message FunctionCall {
+  string id = 3;
+  string name = 1;
+  .google.protobuf.Struct args = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.PartialArg partial_args = 4;
+  bool will_continue = 5;
+}
+
+message PartialArg {
+  string json_path = 1;
+  oneof delta {
+    .google.protobuf.NullValue null_value = 2;
+    double number_value = 3;
+    string string_value = 4;
+    bool bool_value = 5;
+  }
+  bool will_continue = 6;
+}
+
+message FunctionResponsePart {
+  oneof data {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseBlob inline_data = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseFileData file_data = 2;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseRetrievalResult retrieval_result = 3;
+  }
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseMediaResolution media_resolution = 4;
+  oneof metadata {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseVideoMetadata video_metadata = 5;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.DocumentMediaMetadata document_metadata = 6;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.SpreadsheetMetadata spreadsheet_metadata = 7;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.AudioMetadata audio_metadata = 8;
+  }
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponsePart.MediaProcessing media_processing = 9;
+  enum MediaProcessing {
+    MEDIA_PROCESSING_UNSPECIFIED = 0;
+    STATIC = 1;
+    AGENTIC = 2;
+    AUTO = 3;
+  }
+}
+
+message FunctionResponseMediaResolution {
+  oneof value {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseMediaResolution.Level level = 1;
+    int32 num_tokens = 2;
+  }
+  enum Level {
+    MEDIA_RESOLUTION_UNSPECIFIED = 0;
+    MEDIA_RESOLUTION_LOW = 1;
+    MEDIA_RESOLUTION_MEDIUM = 2;
+    MEDIA_RESOLUTION_HIGH = 3;
+    MEDIA_RESOLUTION_ULTRA_HIGH = 4;
+  }
+}
+
+message FunctionResponseVideoMetadata {
+  .google.protobuf.Duration start_offset = 1;
+  .google.protobuf.Duration end_offset = 2;
+  double fps = 3;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponseVideoMetadata.ContentLayer content_layers = 4;
+  enum ContentLayer {
+    CONTENT_LAYER_UNSPECIFIED = 0;
+    FRAMES = 1;
+    AUDIO = 2;
+    TRANSCRIPT = 3;
+  }
+}
+
+message FunctionResponseBlob {
+  string mime_type = 1;
+  bytes data = 2;
+  string display_name = 4;
+}
+
+message FunctionResponseFileData {
+  string mime_type = 1;
+  string file_uri = 2;
+  string display_name = 3;
+}
+
+message FunctionResponseRetrievalResult {
+  string uri = 1;
+  string title = 2;
+  string content = 3;
+  string display_content = 4;
+  string query = 5;
+  map<string, string> annotations = 6;
+}
+
+message FunctionResponse {
+  string id = 3;
+  string name = 1;
+  .google.protobuf.Struct response = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponsePart parts = 4;
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponse.Scheduling scheduling = 5;
+  enum Scheduling {
+    SCHEDULING_UNSPECIFIED = 0;
+    SILENT = 1;
+    WHEN_IDLE = 2;
+    INTERRUPT = 3;
+  }
+}
+
+message ExecutableCode {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.ExecutableCode.Language language = 1;
+  string code = 2;
+  optional string id = 3;
+  enum Language {
+    LANGUAGE_UNSPECIFIED = 0;
+    PYTHON = 1;
+    BASH = 2;
+  }
+}
+
+message CodeExecutionResult {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.CodeExecutionResult.Outcome outcome = 1;
+  string output = 2;
+  optional string id = 3;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_OK = 1;
+    OUTCOME_FAILED = 2;
+    OUTCOME_DEADLINE_EXCEEDED = 3;
+  }
+}
+
+enum ToolType {
+  TOOL_TYPE_UNSPECIFIED = 0;
+  CUSTOM = 1;
+  GOOGLE_SEARCH_WEB = 2;
+  GOOGLE_SEARCH_IMAGE = 7;
+  URL_CONTEXT = 3;
+  CODE_EXECUTION = 4;
+  CODE_EXECUTION_BASH = 6;
+  BASH = 5;
+  GOOGLE_MAPS = 8;
+  TOOL_RETRIEVER = 9;
+  MEDIA_PROCESSING = 10;
+}

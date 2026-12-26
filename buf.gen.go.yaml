@@ -1,0 +1,13 @@
+version: v2
+# No .proto file declares go_package: managed mode derives it from the file's
+# directory under the prefix.
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/abrosimov/ergaleia-proto
+plugins:
+  - remote: buf.build/protocolbuffers/go:v1.36.12
+    out: .
+    opt:
+      - paths=source_relative

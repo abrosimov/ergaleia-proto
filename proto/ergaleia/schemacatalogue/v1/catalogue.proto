@@ -1,0 +1,32 @@
+// The catalogue of vendor schema revisions: which revision decodes the logs
+// written by each exact version of a vendor's application.
+//
+// Wire format: text format, one Catalogue per file (catalogue/catalogue.txtpb).
+
+syntax = "proto3";
+
+package ergaleia.schemacatalogue.v1;
+
+// Every known vendor application version.
+message Catalogue {
+  // One per vendor and application version.
+  repeated Entry entries = 1;
+}
+
+// One vendor application version and the schema revision that reads its logs.
+message Entry {
+  // The vendor, as named under proto/ergaleia/third_party/, e.g. "antigravity".
+  string vendor = 1;
+  // The exact application version, e.g. "1.6.4".
+  string app_version = 2;
+  // The revision directory under proto/ergaleia/third_party/<vendor>/, e.g.
+  // "v1_6_4". Several application versions may share one revision.
+  string schema_revision = 3;
+  // Fully qualified name of the message one step of a conversation decodes as.
+  string step_message = 4;
+  // Fully qualified name of the message a conversation's metadata decodes as.
+  string metadata_message = 5;
+  // Lowercase hex SHA-256 of the vendor executable the revision's descriptors
+  // were printed from.
+  string source_sha256 = 6;
+}

@@ -1,0 +1,43 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.exa.context_module_pb;
+
+import "ergaleia/third_party/antigravity/v1_6_4/third_party/jetski/codeium_common_pb/codeium_common.proto";
+
+message RetrievedCodeContextItemMetadata {
+  repeated .antigravity.v1_6_4.exa.codeium_common_pb.CodeContextSource context_sources = 1;
+  .antigravity.v1_6_4.exa.codeium_common_pb.CodeContextType context_type = 2;
+  string scorer = 3;
+  float score = 4;
+  map<string, .antigravity.v1_6_4.exa.context_module_pb.CodeContextProviderMetadata> provider_metadata = 5;
+  bool is_in_pinned_scope = 6;
+}
+
+message CciWithSubrangeWithRetrievalMetadata {
+  .antigravity.v1_6_4.exa.codeium_common_pb.CciWithSubrange cci_with_subrange = 1;
+  .antigravity.v1_6_4.exa.context_module_pb.RetrievedCodeContextItemMetadata metadata = 2;
+}
+
+message CodeContextProviderMetadata {
+  float relative_weight = 1;
+}
+
+message ContextModuleResult {
+  repeated .antigravity.v1_6_4.exa.context_module_pb.CciWithSubrangeWithRetrievalMetadata retrieved_cci_with_subranges = 1;
+  .antigravity.v1_6_4.exa.codeium_common_pb.Document active_document = 2;
+  .antigravity.v1_6_4.exa.codeium_common_pb.DocumentOutline active_document_outline = 5;
+  .antigravity.v1_6_4.exa.context_module_pb.LocalNodeState local_node_state = 3;
+  .antigravity.v1_6_4.exa.codeium_common_pb.Guideline guideline = 4;
+  repeated .antigravity.v1_6_4.exa.codeium_common_pb.Document open_documents = 6;
+  repeated .antigravity.v1_6_4.exa.codeium_common_pb.TerminalShellCommand running_terminal_commands = 8;
+  .antigravity.v1_6_4.exa.codeium_common_pb.BrowserStateSnapshot browser_state_snapshot = 9;
+}
+
+message LocalNodeState {
+  .antigravity.v1_6_4.exa.codeium_common_pb.CodeContextItem current_node = 1;
+  .antigravity.v1_6_4.exa.codeium_common_pb.CodeContextItem closest_above_node = 2;
+  .antigravity.v1_6_4.exa.codeium_common_pb.CodeContextItem closest_below_node = 3;
+}

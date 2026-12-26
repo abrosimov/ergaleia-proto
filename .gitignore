@@ -20,3 +20,9 @@ AGENTS.override.md
 # OS and IDE
 .DS_Store
 .idea/
+
+# Generated code: written by buf generate; only a release commit carries the Go module
+/ergaleia/
+/python/src/
+/go.mod
+/go.sum

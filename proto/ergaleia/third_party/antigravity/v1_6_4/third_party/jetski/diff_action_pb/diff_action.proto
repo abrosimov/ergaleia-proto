@@ -1,0 +1,31 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.exa.diff_action_pb;
+
+message UnifiedDiff {
+  repeated .antigravity.v1_6_4.exa.diff_action_pb.UnifiedDiff.UnifiedDiffLine lines = 3;
+  message UnifiedDiffLine {
+    string text = 1;
+    .antigravity.v1_6_4.exa.diff_action_pb.UnifiedDiffLineType type = 2;
+  }
+}
+
+message DiffBlock {
+  int32 start_line = 1;
+  int32 end_line = 2;
+  .antigravity.v1_6_4.exa.diff_action_pb.UnifiedDiff unified_diff = 3;
+}
+
+message DiffList {
+  repeated .antigravity.v1_6_4.exa.diff_action_pb.DiffBlock diffs = 2;
+}
+
+enum UnifiedDiffLineType {
+  UNIFIED_DIFF_LINE_TYPE_UNSPECIFIED = 0;
+  UNIFIED_DIFF_LINE_TYPE_INSERT = 1;
+  UNIFIED_DIFF_LINE_TYPE_DELETE = 2;
+  UNIFIED_DIFF_LINE_TYPE_UNCHANGED = 3;
+}

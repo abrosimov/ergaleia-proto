@@ -1,0 +1,28 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+edition = "2024";
+option features.field_presence = IMPLICIT;
+option features.enum_type = OPEN;
+option features.utf8_validation = NONE;
+option features.enforce_naming_style = STYLE_LEGACY;
+
+package antigravity.v1_6_4.genai;
+
+import "ergaleia/third_party/antigravity/v1_6_4/learning/genai/api/interactions/proto/content.proto";
+
+message UserInputContent {
+  oneof type {
+    .antigravity.v1_6_4.genai.TextContent text = 10;
+    .antigravity.v1_6_4.genai.ImageContent image = 11;
+    .antigravity.v1_6_4.genai.AudioContent audio = 12;
+    .antigravity.v1_6_4.genai.DocumentContent document = 13;
+    .antigravity.v1_6_4.genai.VideoContent video = 14;
+    .antigravity.v1_6_4.genai.SlashCommand slash_command = 15;
+  }
+}
+
+message SlashCommand {
+  string name = 1;
+  string instructions = 2;
+}

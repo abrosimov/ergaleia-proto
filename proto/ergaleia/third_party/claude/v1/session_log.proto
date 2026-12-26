@@ -1,0 +1,1205 @@
+// The records of a Claude Code session log:
+// ~/.claude/projects/<project>/<session>.jsonl and its subagent logs
+// <session>/subagents/agent-<id>.jsonl, one JSON object per line.
+//
+// Each message decodes one record type as proto-JSON; the record option names
+// the keys that select it. json_name is the vendor's key. Keys whose content
+// the vendor does not fix are google.protobuf.Struct, ListValue or Value.
+
+syntax = "proto3";
+
+package ergaleia.third_party.claude.v1;
+
+import "ergaleia/logformat/v1/record.proto";
+import "google/protobuf/struct.proto";
+
+// A turn the human or the harness wrote, or tool results fed back to the
+// model.
+message UserRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "user"}]
+  };
+
+  // "user".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows; empty or null at the root.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id. Named apart from session_id because the record also
+  // carries that key.
+  string camel_session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // The session id under its snake-case key, written beside sessionId.
+  string snake_session_id = 15 [json_name = "session_id"];
+  // Tool limits in force.
+  google.protobuf.Struct tool_limits = 16 [json_name = "toolLimits"];
+  // Whether the harness wrote the text rather than the human.
+  bool is_meta = 17 [json_name = "isMeta"];
+
+  // The message sent to the model.
+  UserMessage message = 20 [json_name = "message"];
+  // The prompt this record belongs to.
+  string prompt_id = 21 [json_name = "promptId"];
+  // The assistant record whose tool use this record answers.
+  string source_tool_assistant_uuid = 22 [json_name = "sourceToolAssistantUUID"];
+  // The tool use this record answers.
+  string source_tool_use_id = 23 [json_name = "sourceToolUseID"];
+  // The permission decision on the tool use.
+  google.protobuf.Struct permission_decision = 24 [json_name = "permissionDecision"];
+  // The tool's structured result: an object, a string or an array.
+  google.protobuf.Value tool_use_result = 25 [json_name = "toolUseResult"];
+  // Whether the tool result was screened.
+  bool tool_result_screened = 26 [json_name = "toolResultScreened"];
+  // Context given to the server-side classifier.
+  google.protobuf.Struct server_classifier_context = 27 [json_name = "serverClassifierContext"];
+  // Whether the tool ran in the sandbox.
+  bool sandboxed = 28 [json_name = "sandboxed"];
+  // Sandbox violations the tool run caused.
+  google.protobuf.ListValue sandbox_violations = 29 [json_name = "sandboxViolations"];
+  // Whether the text is the summary written after compaction.
+  bool is_compact_summary = 30 [json_name = "isCompactSummary"];
+  // Whether the record is shown in the transcript only.
+  bool is_visible_in_transcript_only = 31 [json_name = "isVisibleInTranscriptOnly"];
+  // Where the row came from.
+  string row_source = 32 [json_name = "rowSource"];
+  // What originated the prompt.
+  google.protobuf.Struct origin = 33 [json_name = "origin"];
+  // Permission mode in force.
+  string permission_mode = 34 [json_name = "permissionMode"];
+  // Where the prompt came from.
+  string prompt_source = 35 [json_name = "promptSource"];
+  // Position of the record in its turn.
+  google.protobuf.Struct turn_position = 36 [json_name = "turnPosition"];
+  // What started the turn.
+  string turn_origin = 37 [json_name = "turnOrigin"];
+  // The prompt that started the turn.
+  string turn_prompt_id = 38 [json_name = "turnPromptId"];
+  // Why the tool use was denied.
+  string tool_denial_kind = 39 [json_name = "toolDenialKind"];
+  // Whether queued attachments were skipped.
+  bool queue_skip_attachments = 40 [json_name = "queueSkipAttachments"];
+  // When the prompt was sent, in Unix milliseconds.
+  int64 sent_at_ms = 41 [json_name = "sentAtMs"];
+  // Whether queued slash commands were skipped.
+  bool queue_skip_slash_commands = 42 [json_name = "queueSkipSlashCommands"];
+  // Whether the tool result ends the turn.
+  bool tool_ends_turn = 43 [json_name = "toolEndsTurn"];
+  // A brief of the record.
+  string brief = 44 [json_name = "brief"];
+  // Whether the text came from a hook.
+  bool hook_text = 45 [json_name = "hookText"];
+  // The lead line of hook text.
+  string hook_text_lead = 46 [json_name = "hookTextLead"];
+  // Why a file was refused to the tool.
+  google.protobuf.Struct tool_result_file_refusal = 47 [json_name = "toolResultFileRefusal"];
+  // Whether the record accompanies a turn rather than starting one.
+  bool turn_companion = 48 [json_name = "turnCompanion"];
+  // Whether the queued text went to the transcript only.
+  bool queue_transcript_only = 49 [json_name = "queueTranscriptOnly"];
+  // How the tool call ended.
+  string tool_call_ended = 50 [json_name = "toolCallEnded"];
+  // The remedy offered for a failed tool result.
+  google.protobuf.Struct tool_result_remedy = 51 [json_name = "toolResultRemedy"];
+  // Whether the result ends in a note that the tool is waiting.
+  bool result_ends_in_waiting_note = 52 [json_name = "resultEndsInWaitingNote"];
+  // Lengths of the notices joined into the text.
+  google.protobuf.ListValue joined_notice_lengths = 53 [json_name = "joinedNoticeLengths"];
+  // Which joined notices are the session's own.
+  google.protobuf.ListValue joined_notice_own = 54 [json_name = "joinedNoticeOwn"];
+  // Run ids of the joined notices.
+  google.protobuf.ListValue joined_notice_run_ids = 55 [json_name = "joinedNoticeRunIds"];
+  // The assistant message the human interrupted.
+  string interrupted_message_id = 56 [json_name = "interruptedMessageId"];
+  // Whether the prompt retries after a refusal.
+  bool refusal_retry = 57 [json_name = "refusalRetry"];
+  // Whether the note is the session's own.
+  bool own_note = 58 [json_name = "ownNote"];
+  // The assistant message that was refused.
+  string refused_message_id = 59 [json_name = "refusedMessageId"];
+  // Ids of pasted images.
+  google.protobuf.ListValue image_paste_ids = 60 [json_name = "imagePasteIds"];
+  // Priority of the queued prompt.
+  string queue_priority = 61 [json_name = "queuePriority"];
+  // What woke the session.
+  string wakeup_source = 62 [json_name = "wakeupSource"];
+  // The scheduled firing that wrote the prompt.
+  string scheduled_fire_id = 63 [json_name = "scheduledFireId"];
+  // The scheduled task that wrote the prompt.
+  string scheduled_task_id = 64 [json_name = "scheduledTaskId"];
+  // Whether the tool input was invalid.
+  bool tool_input_invalid = 65 [json_name = "toolInputInvalid"];
+  // Text of the wake-up.
+  string wakeup_text = 66 [json_name = "wakeupText"];
+  // Whether a send-now interrupted the turn.
+  bool interrupted_by_send_now = 67 [json_name = "interruptedBySendNow"];
+  // What kind of write the tool result is.
+  string tool_result_write_kind = 68 [json_name = "toolResultWriteKind"];
+  // Feedback a hook gave.
+  google.protobuf.Struct hook_feedback = 69 [json_name = "hookFeedback"];
+  // Whether the record is virtual.
+  bool is_virtual = 70 [json_name = "isVirtual"];
+  // Why the tool was refused.
+  google.protobuf.Struct tool_refusal = 71 [json_name = "toolRefusal"];
+  // Whether the text holds a person's own words.
+  bool holds_persons_words = 72 [json_name = "holdsPersonsWords"];
+  // Whether the tool was denied before it ran.
+  bool tool_denial_before_run = 73 [json_name = "toolDenialBeforeRun"];
+  // The command typed for the tool result.
+  string tool_result_typed_command = 74 [json_name = "toolResultTypedCommand"];
+  // Feedback the human gave.
+  string user_feedback = 75 [json_name = "userFeedback"];
+  // Whether a cancel interrupted the turn.
+  bool interrupted_by_cancel = 76 [json_name = "interruptedByCancel"];
+  // The MCP call that was not read-only.
+  string mcp_call_not_read_only = 77 [json_name = "mcpCallNotReadOnly"];
+  // Authors of the text's parts.
+  google.protobuf.ListValue text_authors = 78 [json_name = "textAuthors"];
+  // The tool result as given to the model.
+  google.protobuf.ListValue tool_result_for_claude = 79 [json_name = "toolResultForClaude"];
+  // Parts of the tool result.
+  google.protobuf.ListValue tool_result_parts = 80 [json_name = "toolResultParts"];
+}
+
+// The message of a user record.
+message UserMessage {
+  // "user".
+  string role = 1 [json_name = "role"];
+  // A string, or an array of objects each of which decodes as ContentBlock.
+  google.protobuf.Value content = 2 [json_name = "content"];
+}
+
+// A model response, or part of one.
+message AssistantRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "assistant"}]
+  };
+
+  // "assistant".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows; empty or null at the root.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id. Named apart from session_id because the record also
+  // carries that key.
+  string camel_session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // The session id under its snake-case key, written beside sessionId.
+  string snake_session_id = 15 [json_name = "session_id"];
+  // Tool limits in force.
+  google.protobuf.Struct tool_limits = 16 [json_name = "toolLimits"];
+
+  // The model's response.
+  AssistantMessage message = 20 [json_name = "message"];
+  // The API request id.
+  string request_id = 21 [json_name = "requestId"];
+  // Index of the response block the record carries.
+  int64 api_block_index = 22 [json_name = "apiBlockIndex"];
+  // Reasoning effort requested.
+  string effort = 23 [json_name = "effort"];
+  // The server-side classifier request.
+  string server_classifier_request = 24 [json_name = "serverClassifierRequest"];
+  // Reasoning effort of the turn; null when unset.
+  string per_turn_effort = 25 [json_name = "perTurnEffort"];
+  // What made the response.
+  string made_by = 26 [json_name = "madeBy"];
+  // Reference to the request.
+  string request_ref = 27 [json_name = "requestRef"];
+  // Whether prompt caching was requested.
+  string prompt_cache_requested = 28 [json_name = "promptCacheRequested"];
+  // The model requested, which may differ from the one that answered.
+  string requested_model = 29 [json_name = "requestedModel"];
+  // The agent the response is attributed to.
+  string attribution_agent = 30 [json_name = "attributionAgent"];
+  // Time spent streaming tool input, in milliseconds.
+  int64 tool_input_stream_ms = 31 [json_name = "toolInputStreamMs"];
+  // Time spent thinking, in milliseconds.
+  int64 thinking_duration_ms = 32 [json_name = "thinkingDurationMs"];
+  // How thinking was displayed.
+  string thinking_display = 33 [json_name = "thinkingDisplay"];
+  // The skill the response is attributed to.
+  string attribution_skill = 34 [json_name = "attributionSkill"];
+  // Context of the wire ingest.
+  google.protobuf.Struct wire_ingest_context = 35 [json_name = "wireIngestContext"];
+  // Tool inputs as sent on the wire.
+  google.protobuf.Struct wire_tool_inputs = 36 [json_name = "wireToolInputs"];
+  // The session id of the request.
+  string request_session_id = 37 [json_name = "requestSessionId"];
+  // Whether the record reports an API error rather than a response.
+  bool is_api_error_message = 38 [json_name = "isApiErrorMessage"];
+  // The error.
+  string error = 39 [json_name = "error"];
+  // The API error.
+  string api_error = 40 [json_name = "apiError"];
+  // Whether the failed response had no tool call.
+  bool failed_response_had_no_tool_call = 41 [json_name = "failedResponseHadNoToolCall"];
+  // Whether the record stays if the reply is cut.
+  bool stays_if_reply_is_cut = 42 [json_name = "staysIfReplyIsCut"];
+  // The MCP server the response is attributed to.
+  string attribution_mcp_server = 43 [json_name = "attributionMcpServer"];
+  // The MCP tool the response is attributed to.
+  string attribution_mcp_tool = 44 [json_name = "attributionMcpTool"];
+  // Whether the response was aborted mid-stream.
+  bool is_aborted_mid_stream = 45 [json_name = "isAbortedMidStream"];
+  // The message that was refused.
+  string refused_message_id = 46 [json_name = "refusedMessageId"];
+  // The model that refused.
+  string refusing_model = 47 [json_name = "refusingModel"];
+  // The plan file the response names.
+  string names_plan_file = 48 [json_name = "namesPlanFile"];
+}
+
+// The message of an assistant record: the Anthropic Messages API response.
+message AssistantMessage {
+  // The response id; shared by every record of one response.
+  string id = 1 [json_name = "id"];
+  // "message".
+  string type = 2 [json_name = "type"];
+  // "assistant".
+  string role = 3 [json_name = "role"];
+  // The model that answered.
+  string model = 4 [json_name = "model"];
+  // The response's content blocks.
+  repeated ContentBlock content = 5 [json_name = "content"];
+  // Why the response stopped.
+  string stop_reason = 6 [json_name = "stop_reason"];
+  // The stop sequence met, if any.
+  string stop_sequence = 7 [json_name = "stop_sequence"];
+  // Details of the stop.
+  google.protobuf.Struct stop_details = 8 [json_name = "stop_details"];
+  // Token usage of the response.
+  AssistantUsage usage = 9 [json_name = "usage"];
+  // The container the response ran in.
+  google.protobuf.Value container = 10 [json_name = "container"];
+  // Context management applied.
+  google.protobuf.Value context_management = 11 [json_name = "context_management"];
+  // Diagnostics of the response.
+  google.protobuf.Struct diagnostics = 12 [json_name = "diagnostics"];
+  // Transformations applied to the input.
+  google.protobuf.ListValue input_transformations = 13 [json_name = "input_transformations"];
+}
+
+// Token usage of an assistant response.
+message AssistantUsage {
+  // Fresh input tokens.
+  optional int64 input_tokens = 1 [json_name = "input_tokens"];
+  // Output tokens, thinking included.
+  optional int64 output_tokens = 2 [json_name = "output_tokens"];
+  // Input tokens written to the prompt cache.
+  optional int64 cache_creation_input_tokens = 3 [json_name = "cache_creation_input_tokens"];
+  // Input tokens served from the prompt cache.
+  optional int64 cache_read_input_tokens = 4 [json_name = "cache_read_input_tokens"];
+  // Cache writes by lifetime.
+  google.protobuf.Struct cache_creation = 5 [json_name = "cache_creation"];
+  // Server-side tool use counts.
+  google.protobuf.Struct server_tool_use = 6 [json_name = "server_tool_use"];
+  // Service tier that served the response.
+  string service_tier = 7 [json_name = "service_tier"];
+  // Where inference ran.
+  string inference_geo = 8 [json_name = "inference_geo"];
+  // Usage per iteration.
+  google.protobuf.ListValue iterations = 9 [json_name = "iterations"];
+  // Breakdown of the output tokens.
+  google.protobuf.Struct output_tokens_details = 10 [json_name = "output_tokens_details"];
+  // Speed the response was served at.
+  string speed = 11 [json_name = "speed"];
+  // Fallback credit applied.
+  google.protobuf.Value fallback_credit = 12 [json_name = "fallback_credit"];
+}
+
+// One content block of a message. Which keys it carries depends on type.
+message ContentBlock {
+  // "text", "thinking", "tool_use", "tool_result", "image" or "fallback".
+  string type = 1 [json_name = "type"];
+  // Text of a text block.
+  string text = 2 [json_name = "text"];
+  // Reasoning of a thinking block; empty when redacted.
+  string thinking = 3 [json_name = "thinking"];
+  // Signature of a thinking block.
+  string signature = 4 [json_name = "signature"];
+  // Id of a tool_use block.
+  string id = 5 [json_name = "id"];
+  // Tool a tool_use block calls.
+  string name = 6 [json_name = "name"];
+  // Input of a tool_use block.
+  google.protobuf.Struct input = 7 [json_name = "input"];
+  // Who called the tool of a tool_use block.
+  google.protobuf.Struct caller = 8 [json_name = "caller"];
+  // The tool_use a tool_result block answers.
+  string tool_use_id = 9 [json_name = "tool_use_id"];
+  // Result of a tool_result block: a string, or an array of blocks that each
+  // decode as ContentBlock.
+  google.protobuf.Value content = 10 [json_name = "content"];
+  // Whether a tool_result block reports failure; absent when it does not say.
+  optional bool is_error = 11 [json_name = "is_error"];
+  // Source of an image block.
+  google.protobuf.Struct source = 12 [json_name = "source"];
+  // What a fallback block fell back from.
+  google.protobuf.Struct fallback_from = 13 [json_name = "from"];
+  // What a fallback block fell back to.
+  google.protobuf.Struct fallback_to = 14 [json_name = "to"];
+}
+
+// Context attached to the conversation by the harness.
+message AttachmentRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "attachment"}]
+  };
+
+  // "attachment".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows; empty or null at the root.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id. Named apart from session_id because the record also
+  // carries that key.
+  string camel_session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // The session id under its snake-case key, written beside sessionId.
+  string snake_session_id = 15 [json_name = "session_id"];
+  // Tool limits in force.
+  google.protobuf.Struct tool_limits = 16 [json_name = "toolLimits"];
+
+  // The attachment.
+  google.protobuf.Struct attachment = 20 [json_name = "attachment"];
+  // The attachment as rendered to the model.
+  google.protobuf.ListValue rendered = 21 [json_name = "rendered"];
+  // The role the rendering was given.
+  string rendered_role = 22 [json_name = "renderedRole"];
+  // The attachment as rendered in the human's turn.
+  google.protobuf.ListValue rendered_in_human_turn = 23 [json_name = "renderedInHumanTurn"];
+}
+
+// A summary of the Stop hooks that ran.
+message StopHookSummaryRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "stop_hook_summary"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id. Named apart from session_id because the record also
+  // carries that key.
+  string camel_session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // The session id under its snake-case key, written beside sessionId.
+  string snake_session_id = 15 [json_name = "session_id"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "stop_hook_summary".
+  string subtype = 18 [json_name = "subtype"];
+
+  // Hooks that ran.
+  int64 hook_count = 20 [json_name = "hookCount"];
+  // One entry per hook: an object whose "command" is the hook's command.
+  google.protobuf.ListValue hook_infos = 21 [json_name = "hookInfos"];
+  // Errors the hooks reported; empty when none failed.
+  google.protobuf.ListValue hook_errors = 22 [json_name = "hookErrors"];
+  // Context the hooks added.
+  google.protobuf.ListValue hook_additional_context = 23 [json_name = "hookAdditionalContext"];
+  // Indexes into hook_errors of the hooks that failed.
+  google.protobuf.ListValue failed_hook_error_indexes = 24 [json_name = "failedHookErrorIndexes"];
+  // Whether a hook stopped the session from continuing.
+  bool prevented_continuation = 25 [json_name = "preventedContinuation"];
+  // The reason a hook gave for stopping.
+  string stop_reason = 26 [json_name = "stopReason"];
+  // Whether the hooks produced output.
+  bool has_output = 27 [json_name = "hasOutput"];
+  // Severity, e.g. "info".
+  string level = 28 [json_name = "level"];
+  // The tool use the hooks ran after.
+  string tool_use_id = 29 [json_name = "toolUseID"];
+}
+
+// How long a turn took.
+message TurnDurationRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "turn_duration"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "turn_duration".
+  string subtype = 18 [json_name = "subtype"];
+
+  // Duration of the turn, in milliseconds.
+  int64 duration_ms = 20 [json_name = "durationMs"];
+  // Messages in the turn.
+  int64 message_count = 21 [json_name = "messageCount"];
+  // Background agents still running when the turn ended.
+  int64 pending_background_agent_count = 22 [json_name = "pendingBackgroundAgentCount"];
+}
+
+// A summary written for a human who was away.
+message AwaySummaryRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "away_summary"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "away_summary".
+  string subtype = 18 [json_name = "subtype"];
+
+  // The summary.
+  string content = 20 [json_name = "content"];
+}
+
+// A local slash command the human ran.
+message LocalCommandRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "local_command"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // What kind of session wrote the record.
+  string session_kind = 14 [json_name = "sessionKind"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "local_command".
+  string subtype = 18 [json_name = "subtype"];
+
+  // The command and its output, as shown.
+  string content = 20 [json_name = "content"];
+  // Severity, e.g. "info".
+  string level = 21 [json_name = "level"];
+  // The command that ran.
+  google.protobuf.Struct command_run = 22 [json_name = "commandRun"];
+}
+
+// Where the conversation was compacted.
+message CompactBoundaryRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "compact_boundary"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // Null: compaction starts a new root.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // Tool limits in force.
+  google.protobuf.Struct tool_limits = 16 [json_name = "toolLimits"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "compact_boundary".
+  string subtype = 18 [json_name = "subtype"];
+  // The record the conversation continues from across the boundary.
+  string logical_parent_uuid = 19 [json_name = "logicalParentUuid"];
+
+  // The notice shown.
+  string content = 20 [json_name = "content"];
+  // Severity, e.g. "info".
+  string level = 21 [json_name = "level"];
+  // What the compaction did.
+  google.protobuf.Struct compact_metadata = 22 [json_name = "compactMetadata"];
+}
+
+// A notice the harness showed.
+message InformationalRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "informational"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "informational".
+  string subtype = 18 [json_name = "subtype"];
+
+  // The notice.
+  string content = 20 [json_name = "content"];
+  // Severity, e.g. "info".
+  string level = 21 [json_name = "level"];
+  // What the notice is about.
+  string tag = 22 [json_name = "tag"];
+}
+
+// A scheduled task fired into the session.
+message ScheduledTaskFireRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "system"},
+      {key_path: "subtype", value: "scheduled_task_fire"}
+    ]
+  };
+
+  // "system".
+  string type = 1 [json_name = "type"];
+  // The record's id.
+  string uuid = 2 [json_name = "uuid"];
+  // The record this one follows.
+  string parent_uuid = 3 [json_name = "parentUuid"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Working directory of the session.
+  string cwd = 6 [json_name = "cwd"];
+  // Git branch of the working directory.
+  string git_branch = 7 [json_name = "gitBranch"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // Whether the record belongs to a side chain rather than the main thread.
+  bool is_sidechain = 9 [json_name = "isSidechain"];
+  // Who the session's user is, e.g. "external".
+  string user_type = 10 [json_name = "userType"];
+  // How Claude Code was started, e.g. "cli".
+  string entrypoint = 11 [json_name = "entrypoint"];
+  // The session's human-readable slug.
+  string slug = 13 [json_name = "slug"];
+  // Whether the record is the harness's own.
+  bool is_meta = 17 [json_name = "isMeta"];
+  // "scheduled_task_fire".
+  string subtype = 18 [json_name = "subtype"];
+
+  // The notice shown.
+  string content = 20 [json_name = "content"];
+  // The task's schedule.
+  string cron = 21 [json_name = "cron"];
+  // The prompt the task sends.
+  string prompt = 22 [json_name = "prompt"];
+  // The task's id.
+  string task_id = 23 [json_name = "taskId"];
+  // What kind of schedule the task has.
+  string cron_kind = 24 [json_name = "cronKind"];
+  // What kind of task it is.
+  string task_kind = 25 [json_name = "taskKind"];
+}
+
+// The session's running cost.
+message CostStateRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "cost-state"}]
+  };
+
+  // "cost-state".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // Session cost so far, in US dollars.
+  double total_cost_usd = 20 [json_name = "totalCostUSD"];
+  // When the session started, in Unix milliseconds.
+  int64 start_time = 21 [json_name = "startTime"];
+  // Time spent in API calls, in milliseconds.
+  int64 total_api_duration = 22 [json_name = "totalAPIDuration"];
+  // Time spent in API calls without retries, in milliseconds.
+  int64 total_api_duration_without_retries = 23 [json_name = "totalAPIDurationWithoutRetries"];
+  // Wall-clock duration so far, in milliseconds.
+  int64 total_duration = 24 [json_name = "totalDuration"];
+  // Lines added by the session.
+  int64 total_lines_added = 25 [json_name = "totalLinesAdded"];
+  // Lines removed by the session.
+  int64 total_lines_removed = 26 [json_name = "totalLinesRemoved"];
+  // Time spent in tools, in milliseconds.
+  int64 total_tool_duration = 27 [json_name = "totalToolDuration"];
+  // Whether a model's cost was unknown, so the total is a lower bound.
+  bool has_unknown_model_cost = 28 [json_name = "hasUnknownModelCost"];
+  // Usage and cost per model.
+  google.protobuf.Struct model_usage = 29 [json_name = "modelUsage"];
+}
+
+// An API request the harness sent.
+message ApiRequestRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "api-request"}]
+  };
+
+  // "api-request".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+
+  // The request's id.
+  string id = 20 [json_name = "id"];
+  // What the request was made for.
+  string query_source = 21 [json_name = "querySource"];
+  // Hash of the request's shape.
+  string shape_hash = 22 [json_name = "shapeHash"];
+  // The request this one extends.
+  string base = 23 [json_name = "base"];
+  // Messages kept from the base.
+  int64 keep = 24 [json_name = "keep"];
+  // Request parameters.
+  google.protobuf.Struct params = 25 [json_name = "params"];
+  // Cache control markers.
+  google.protobuf.ListValue cache_control = 26 [json_name = "cacheControl"];
+  // Messages appended after the kept ones.
+  google.protobuf.ListValue tail = 27 [json_name = "tail"];
+  // The thread the request belongs to.
+  google.protobuf.Struct thread = 28 [json_name = "thread"];
+  // Whether tool inputs were echoed as sent on the wire.
+  bool echo_wire_tool_inputs = 29 [json_name = "echoWireToolInputs"];
+  // Digest of the request.
+  string request_digest = 30 [json_name = "requestDigest"];
+  // Where the request was cut.
+  google.protobuf.Struct cut = 31 [json_name = "cut"];
+  // Digest of the cut request.
+  string cut_request_digest = 32 [json_name = "cutRequestDigest"];
+}
+
+// A message body that API requests refer to by hash.
+message ApiRequestBlobRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "api-request-blob"}]
+  };
+
+  // "api-request-blob".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+
+  // Hash the requests refer to.
+  string hash = 20 [json_name = "hash"];
+  // The message.
+  google.protobuf.Struct message = 21 [json_name = "message"];
+}
+
+// How API requests were routed.
+message ApiRequestRouteRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "api-request-route"}]
+  };
+
+  // "api-request-route".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The kind of credential used.
+  string credential = 20 [json_name = "credential"];
+  // The API provider.
+  string provider = 21 [json_name = "provider"];
+}
+
+// The shape API requests share.
+message ApiRequestShapeRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "api-request-shape"}]
+  };
+
+  // "api-request-shape".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+  // Claude Code version that wrote the record.
+  string version = 8 [json_name = "version"];
+  // The subagent's id; absent on the main thread.
+  string agent_id = 12 [json_name = "agentId"];
+
+  // The shape.
+  google.protobuf.Struct shape = 20 [json_name = "shape"];
+  // Hash requests refer to the shape by.
+  string shape_hash = 21 [json_name = "shapeHash"];
+}
+
+// The interaction mode of the session.
+message ModeRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "mode"}]
+  };
+
+  // "mode".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The mode.
+  string mode = 20 [json_name = "mode"];
+}
+
+// A latched harness state.
+message AtisLatchRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "atis-latch"}]
+  };
+
+  // "atis-latch".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The latched value.
+  string atis = 20 [json_name = "atis"];
+}
+
+// The last prompt of the session.
+message LastPromptRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "last-prompt"}]
+  };
+
+  // "last-prompt".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The record at the tip of the conversation.
+  string leaf_uuid = 20 [json_name = "leafUuid"];
+  // The prompt's text.
+  string last_prompt = 21 [json_name = "lastPrompt"];
+  // Whether the human set the prompt explicitly.
+  bool explicit = 22 [json_name = "explicit"];
+}
+
+// The account the session belongs to.
+message SessionOwnerRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "session-owner"}]
+  };
+
+  // "session-owner".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The account.
+  string account_uuid = 20 [json_name = "accountUuid"];
+  // The organisation.
+  string organization_uuid = 21 [json_name = "organizationUuid"];
+  // How ownership was established.
+  string via = 22 [json_name = "via"];
+}
+
+// A change to the queue of prompts waiting to be sent.
+message QueueOperationRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "queue-operation"}]
+  };
+
+  // "queue-operation".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The operation, e.g. "enqueue".
+  string operation = 20 [json_name = "operation"];
+  // The queued text.
+  string content = 21 [json_name = "content"];
+  // Why the operation happened.
+  string reason = 22 [json_name = "reason"];
+  // The command queued.
+  string command_uuid = 23 [json_name = "commandUuid"];
+  // The delivery the operation belongs to.
+  string delivery_id = 24 [json_name = "deliveryId"];
+}
+
+// The title generated for the session.
+message AiTitleRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "ai-title"}]
+  };
+
+  // "ai-title".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The title.
+  string ai_title = 20 [json_name = "aiTitle"];
+}
+
+// A pull request the session is linked to.
+message PrLinkRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "pr-link"}]
+  };
+
+  // "pr-link".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The pull request's number.
+  int64 pr_number = 20 [json_name = "prNumber"];
+  // The repository, as owner/name.
+  string pr_repository = 21 [json_name = "prRepository"];
+  // The pull request's URL.
+  string pr_url = 22 [json_name = "prUrl"];
+}
+
+// The permission mode the session switched to.
+message PermissionModeRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "permission-mode"}]
+  };
+
+  // "permission-mode".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The mode.
+  string permission_mode = 20 [json_name = "permissionMode"];
+}
+
+// A tool call that started.
+message CallStartedRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "call-started"}]
+  };
+
+  // "call-started".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The tool's input.
+  google.protobuf.Struct input = 20 [json_name = "input"];
+  // The last conversation record before the call.
+  string last_row_uuid = 21 [json_name = "lastRowUuid"];
+  // The tool called.
+  string name = 22 [json_name = "name"];
+  // The prompt the call belongs to.
+  string prompt_uuid = 23 [json_name = "promptUuid"];
+  // The tool use.
+  string tool_use_id = 24 [json_name = "toolUseId"];
+}
+
+// The session that continues this one.
+message ContinuedInRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "continued-in"}]
+  };
+
+  // "continued-in".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The continuing session.
+  string continued_in_session_id = 20 [json_name = "continuedInSessionId"];
+}
+
+// A file backup recorded for undo.
+message FileHistoryDeltaRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "file-history-delta"}]
+  };
+
+  // "file-history-delta".
+  string type = 1 [json_name = "type"];
+  // RFC 3339.
+  string timestamp = 4 [json_name = "timestamp"];
+
+  // The backup.
+  google.protobuf.Struct backup = 20 [json_name = "backup"];
+  // The message the backup belongs to.
+  string message_id = 21 [json_name = "messageId"];
+  // The snapshot the delta applies to.
+  string snapshot_message_id = 22 [json_name = "snapshotMessageId"];
+  // The file backed up.
+  string tracking_path = 23 [json_name = "trackingPath"];
+}
+
+// A snapshot of tracked files recorded for undo.
+message FileHistorySnapshotRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "file-history-snapshot"}]
+  };
+
+  // "file-history-snapshot".
+  string type = 1 [json_name = "type"];
+
+  // Whether the snapshot updates an earlier one.
+  bool is_snapshot_update = 20 [json_name = "isSnapshotUpdate"];
+  // The message the snapshot belongs to.
+  string message_id = 21 [json_name = "messageId"];
+  // The snapshot.
+  google.protobuf.Struct snapshot = 22 [json_name = "snapshot"];
+}
+
+// Context a forked subagent shares with its parent.
+message ForkContextRefRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "fork-context-ref"}]
+  };
+
+  // "fork-context-ref".
+  string type = 1 [json_name = "type"];
+  // The subagent's id.
+  string agent_id = 12 [json_name = "agentId"];
+
+  // Records shared with the parent.
+  int64 context_length = 20 [json_name = "contextLength"];
+  // The parent's last record shared.
+  string parent_last_uuid = 21 [json_name = "parentLastUuid"];
+  // The parent session.
+  string parent_session_id = 22 [json_name = "parentSessionId"];
+}
+
+// The tools used in the session.
+message ToolsUsedRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "tools-used"}]
+  };
+
+  // "tools-used".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The tools.
+  google.protobuf.ListValue tools = 20 [json_name = "tools"];
+}
+
+// The name given to the session's agent.
+message AgentNameRecord {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "agent-name"}]
+  };
+
+  // "agent-name".
+  string type = 1 [json_name = "type"];
+  // The session id.
+  string session_id = 5 [json_name = "sessionId"];
+
+  // The name.
+  string agent_name = 20 [json_name = "agentName"];
+}

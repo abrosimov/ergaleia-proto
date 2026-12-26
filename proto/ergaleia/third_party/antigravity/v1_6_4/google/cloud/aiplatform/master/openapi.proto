@@ -1,0 +1,52 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.google.cloud.aiplatform.master;
+
+import "google/protobuf/struct.proto";
+
+message Schema {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Type type = 1;
+  string format = 7;
+  string title = 24;
+  string description = 8;
+  bool nullable = 6;
+  .google.protobuf.Value default = 23;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema items = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema prefix_items = 30;
+  int64 min_items = 21;
+  int64 max_items = 22;
+  repeated string enum = 9;
+  map<string, .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema> properties = 3;
+  repeated string property_ordering = 25;
+  repeated string required = 5;
+  int64 min_properties = 14;
+  int64 max_properties = 15;
+  double minimum = 16;
+  double maximum = 17;
+  int64 min_length = 18;
+  int64 max_length = 19;
+  string pattern = 20;
+  .google.protobuf.Value example = 4;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema one_of = 10;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema any_of = 11;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema all_of = 12;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema not = 13;
+  .google.protobuf.Value additional_properties = 26;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema additional_properties_schema = 29;
+  string ref = 27;
+  map<string, .antigravity.v1_6_4.google.cloud.aiplatform.master.Schema> defs = 28;
+}
+
+enum Type {
+  TYPE_UNSPECIFIED = 0;
+  STRING = 1;
+  NUMBER = 2;
+  INTEGER = 3;
+  BOOLEAN = 4;
+  ARRAY = 5;
+  OBJECT = 6;
+  NULL = 7;
+}

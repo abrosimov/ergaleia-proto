@@ -1,0 +1,16 @@
+version: v2
+modules:
+  - path: proto
+# proto/ergaleia/third_party/antigravity holds schemas printed from the
+# vendor's executables. They follow the vendor's conventions, and a revision's
+# directory is never edited once released.
+lint:
+  use:
+    - STANDARD
+  ignore:
+    - proto/ergaleia/third_party/antigravity
+breaking:
+  use:
+    - FILE
+  ignore:
+    - proto/ergaleia/third_party/antigravity

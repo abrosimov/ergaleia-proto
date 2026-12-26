@@ -1,0 +1,16 @@
+# The catalogue of vendor schema revisions: for each exact vendor application
+# version, the revision under proto/ergaleia/third_party/<vendor>/ that decodes
+# its logs, the messages a conversation decodes as, and the SHA-256 of the
+# executable the revision's descriptors were printed from.
+#
+# proto-file: ergaleia/schemacatalogue/v1/catalogue.proto
+# proto-message: ergaleia.schemacatalogue.v1.Catalogue
+
+entries {
+  vendor: "antigravity"
+  app_version: "1.6.4"
+  schema_revision: "v1_6_4"
+  step_message: "antigravity.v1_6_4.gemini_coder.Step"
+  metadata_message: "antigravity.v1_6_4.exa.cortex_pb.CortexTrajectoryMetadata"
+  source_sha256: "13582618a5470511c1fdecfb77f725757076785defb807e6803a06413e43f926"
+}
