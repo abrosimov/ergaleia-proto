@@ -11,10 +11,6 @@ vars:
   # release.
   BASE: "{{.WORK}}/base"
   BASE_IMAGE: "{{.WORK}}/base.binpb"
-  # Release tags sit on commits outside master, so git describe never finds
-  # them: the last release is the highest v* tag.
-  LAST_TAG:
-    sh: git tag --list 'v*' --sort=-v:refname | head -n 1
   # A VERSION_MAJOR above the last tag's major version starts a major
   # release, which may remove what a consumer imports.
   MAJOR_RAISED:
@@ -35,6 +31,12 @@ env:
   # tools/schemacheck/go.mod pins the toolchain; auto lets go fetch it where
   # the environment says GOTOOLCHAIN=local.
   GOTOOLCHAIN: auto
+  # Release tags sit on commits outside master, so git describe never finds
+  # them: the last release is the highest v* tag. Scripts read it, like every
+  # value from outside the Taskfile, from the environment, never through a
+  # template substituted into their text.
+  LAST_TAG:
+    sh: git tag --list 'v*' --sort=-v:refname | head -n 1
 
 tasks:
   check:
@@ -108,18 +110,18 @@ tasks:
   # Exits with buf breaking's status: 100 when it reports a breaking change.
   # A major release excepts the configured *_NO_DELETE rules, so it may
   # delete; renumbering, type changes and deleting a reservation still fail.
+  # Not internal: release:version runs it as its own task to read the status.
   breaking:run:
-    internal: true
     deps: [tools:buf]
     cmds:
       - |
         set -eu
-        if [ -z "{{.LAST_TAG}}" ]; then
+        if [ -z "$LAST_TAG" ]; then
           echo "No release tag yet: nothing to compare against."
           exit 0
         fi
         if [ "{{.MAJOR_RAISED}}" != true ]; then
-          "{{.BUF}}" breaking --against "{{.GIT_DIR}}#tag={{.LAST_TAG}}"
+          "{{.BUF}}" breaking --against "{{.GIT_DIR}}#tag=$LAST_TAG"
           exit 0
         fi
         rules="$("{{.BUF}}" config ls-breaking-rules --configured-only --format json \
@@ -138,8 +140,8 @@ tasks:
             for (i = 1; i <= n; i++) print "    - " r[i]
           }
         ' buf.yaml > "$config"
-        echo "VERSION_MAJOR is above the major version of {{.LAST_TAG}}: comparing with deletions allowed (except: $rules)."
-        "{{.BUF}}" breaking --config "$config" --against "{{.GIT_DIR}}#tag={{.LAST_TAG}}"
+        echo "VERSION_MAJOR is above the major version of $LAST_TAG: comparing with deletions allowed (except: $rules)."
+        "{{.BUF}}" breaking --config "$config" --against "{{.GIT_DIR}}#tag=$LAST_TAG"
 
   schemacheck:test:
     desc: Test and vet schemacheck, including the integration test that assembles this repository's module
@@ -165,12 +167,13 @@ tasks:
     cmds:
       - rm -rf "{{.BASE}}" "{{.BASE_IMAGE}}"
       - |
-        if [ -z "{{.LAST_TAG}}" ]; then
+        set -eu -o pipefail
+        if [ -z "$LAST_TAG" ]; then
           echo "No release tag yet: no base snapshot."
           exit 0
         fi
         mkdir -p "{{.BASE}}"
-        git archive "{{.LAST_TAG}}" buf.yaml proto catalogue | tar -x -C "{{.BASE}}"
+        git archive "$LAST_TAG" buf.yaml proto catalogue | tar -x -C "{{.BASE}}"
         "{{.BUF}}" build "{{.BASE}}" -o "{{.BASE_IMAGE}}"
 
   catalogue:
@@ -195,7 +198,7 @@ tasks:
     cmds:
       - |
         set -eu
-        tag="{{.LAST_TAG}}"
+        tag="$LAST_TAG"
         tagged=false
         if [ -n "$tag" ] && [ "$(git rev-parse "$tag^")" = "$(git rev-parse HEAD)" ]; then
           # A retry of a release whose tag was pushed: the same version,
@@ -223,7 +226,10 @@ tasks:
           # patch release even when the schemas did not change.
           generation=""
           status=0
-          git diff --quiet "$tag^" HEAD -- buf.gen.go.yaml buf.gen.python.yaml release/_go python tools/schemacheck || status=$?
+          git diff --quiet "$tag^" HEAD -- \
+            Taskfile.yml buf.gen.go.yaml buf.gen.python.yaml release/_go python tools/schemacheck \
+            ':(exclude,glob)tools/schemacheck/**/*_test.go' \
+            ':(exclude,glob)tools/schemacheck/**/testdata/**' || status=$?
           case "$status" in
             0) ;;
             1) generation="--generation-changed" ;;
@@ -270,10 +276,12 @@ tasks:
     desc: "Print what a retry of an earlier release builds (RELEASE_TAG=vX.Y.Z): its version and the master commit it released"
     requires:
       vars: [RELEASE_TAG]
+    env:
+      RELEASE_TAG: "{{.RELEASE_TAG}}"
     cmds:
       - |
         set -eu
-        tag="{{.RELEASE_TAG}}"
+        tag="$RELEASE_TAG"
         if ! echo "$tag" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
           echo "RELEASE_TAG must be vX.Y.Z, got '$tag'" >&2
           exit 1
@@ -304,20 +312,23 @@ tasks:
     desc: "Write the Go module of a release (RELEASE_VERSION=vX.Y.Z MODULE_DIR=<new directory>)"
     requires:
       vars: [RELEASE_VERSION, MODULE_DIR]
+    env:
+      RELEASE_VERSION: "{{.RELEASE_VERSION}}"
+      MODULE_DIR: "{{.MODULE_DIR}}"
     deps: [tools:schemacheck, image]
     cmds:
       - rm -rf "{{.WORK}}/go"
       - mkdir -p "{{.WORK}}/go"
       - >-
         "{{.SCHEMACHECK}}" go-template --template buf.gen.go.yaml
-        --version "{{.RELEASE_VERSION}}" --out "{{.WORK}}/go/generated"
+        --version "$RELEASE_VERSION" --out "{{.WORK}}/go/generated"
         > "{{.WORK}}/go/buf.gen.yaml"
       - '"{{.BUF}}" generate --template "{{.WORK}}/go/buf.gen.yaml"'
       - >-
-        "{{.SCHEMACHECK}}" assemble-go --version "{{.RELEASE_VERSION}}"
+        "{{.SCHEMACHECK}}" assemble-go --version "$RELEASE_VERSION"
         --generated "{{.WORK}}/go/generated" --image "{{.HEAD_IMAGE}}"
         --catalogue catalogue/catalogue.txtpb --sources release/_go
-        --out "{{.MODULE_DIR}}"
+        --out "$MODULE_DIR"
 
   release:go:verify:
     internal: true
@@ -343,12 +354,14 @@ tasks:
       vars: [RELEASE_VERSION]
     vars:
       BUILD: "{{.WORK}}/python"
+    env:
+      RELEASE_VERSION: "{{.RELEASE_VERSION}}"
     cmds:
       - rm -rf "{{.BUILD}}"
       - mkdir -p "{{.BUILD}}"
       # A copy, so setting the version leaves python/pyproject.toml alone.
       - cp -R python "{{.BUILD}}/project"
-      - uv version --frozen --directory "{{.BUILD}}/project" "{{trimPrefix "v" .RELEASE_VERSION}}"
+      - uv version --frozen --directory "{{.BUILD}}/project" "${RELEASE_VERSION#v}"
       - uv build --directory "{{.BUILD}}/project" --out-dir "{{.BUILD}}/dist"
       - uv venv --directory "{{.BUILD}}" "{{.BUILD}}/venv"
       - uv pip install --python "{{.BUILD}}/venv" "{{.BUILD}}"/dist/*.whl
