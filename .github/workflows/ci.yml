@@ -137,7 +137,7 @@ jobs:
     needs: version
     permissions:
       contents: read
-    uses: abrosimov/.github/.github/workflows/release-python.yml@release_workflows
+    uses: abrosimov/.github/.github/workflows/release-python.yml@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
     with:
       version: ${{ needs.version.outputs.build-version }}
       working-directory: python
