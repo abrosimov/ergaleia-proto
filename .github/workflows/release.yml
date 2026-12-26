@@ -6,8 +6,16 @@ name: release
 on:
   push:
     branches: [master]
-  # A retry: a commit whose tag is already out publishes only to PyPI.
+  # A retry. Without tag, master's head is released again; with its tag
+  # already out, only to PyPI. With tag, that release's Python package is
+  # built from the master commit it released and published, nothing else.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to publish to PyPI again, vX.Y.Z; empty releases master's head.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -25,8 +33,9 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      tagged: ${{ steps.version.outputs.tagged }}
+      version: ${{ steps.version.outputs.version || steps.retry.outputs.version }}
+      tagged: ${{ steps.version.outputs.tagged || steps.retry.outputs.tagged }}
+      ref: ${{ steps.version.outputs.ref || steps.retry.outputs.ref }}
     steps:
       # The full history and every tag: the version is computed against the
       # last release, which sits on a commit outside master.
@@ -38,6 +47,7 @@ jobs:
 
       # No cache: nothing a pull request saved reaches a release.
       - name: Set up Go
+        if: inputs.tag == ''
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tools/schemacheck/go.mod
@@ -48,7 +58,15 @@ jobs:
 
       - name: Compute the version
         id: version
+        if: inputs.tag == ''
         run: task release:version
+
+      - name: Resolve the release to retry
+        id: retry
+        if: inputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: task release:retry
 
   go:
     name: go
@@ -59,6 +77,7 @@ jobs:
     uses: abrosimov/.github/.github/workflows/release-proto-go.yml@release_workflows
     with:
       version: ${{ needs.version.outputs.version }}
+      ref: ${{ needs.version.outputs.ref }}
       go-version-file: tools/schemacheck/go.mod
       assemble: release:go:assemble
       runs-on: ubuntu-26.04
@@ -72,6 +91,7 @@ jobs:
     uses: abrosimov/.github/.github/workflows/release-python.yml@release_workflows
     with:
       version: ${{ needs.version.outputs.version }}
+      ref: ${{ needs.version.outputs.ref }}
       working-directory: python
       generate: python:generate
       go-version-file: tools/schemacheck/go.mod

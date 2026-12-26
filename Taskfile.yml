@@ -101,17 +101,45 @@ tasks:
       - '"{{.BUF}}" lint'
 
   breaking:
-    desc: Compare the schemas with the last release; a major release skips the comparison
+    desc: Compare the schemas with the last release; a major release may delete, nothing else
+    cmds:
+      - task: breaking:run
+
+  # Exits with buf breaking's status: 100 when it reports a breaking change.
+  # A major release excepts the configured *_NO_DELETE rules, so it may
+  # delete; renumbering, type changes and deleting a reservation still fail.
+  breaking:run:
+    internal: true
     deps: [tools:buf]
     cmds:
       - |
+        set -eu
         if [ -z "{{.LAST_TAG}}" ]; then
           echo "No release tag yet: nothing to compare against."
-        elif [ "{{.MAJOR_RAISED}}" = true ]; then
-          echo "VERSION_MAJOR is above the major version of {{.LAST_TAG}}: a major release may break, so buf breaking is skipped."
-        else
-          "{{.BUF}}" breaking --against "{{.GIT_DIR}}#tag={{.LAST_TAG}}"
+          exit 0
         fi
+        if [ "{{.MAJOR_RAISED}}" != true ]; then
+          "{{.BUF}}" breaking --against "{{.GIT_DIR}}#tag={{.LAST_TAG}}"
+          exit 0
+        fi
+        rules="$("{{.BUF}}" config ls-breaking-rules --configured-only --format json \
+          | grep -o '"id":"[A-Z_]*_NO_DELETE"' | cut -d '"' -f 4 | grep -v '^RESERVED_' | tr '\n' ' ')"
+        if [ -z "${rules// /}" ]; then
+          echo "No *_NO_DELETE rule is configured; the major-release exception would be empty." >&2
+          exit 1
+        fi
+        mkdir -p "{{.WORK}}"
+        config="{{.WORK}}/buf.major.yaml"
+        awk -v rules="$rules" '
+          { print }
+          /^breaking:$/ {
+            print "  except:"
+            n = split(rules, r, " ")
+            for (i = 1; i <= n; i++) print "    - " r[i]
+          }
+        ' buf.yaml > "$config"
+        echo "VERSION_MAJOR is above the major version of {{.LAST_TAG}}: comparing with deletions allowed (except: $rules)."
+        "{{.BUF}}" breaking --config "$config" --against "{{.GIT_DIR}}#tag={{.LAST_TAG}}"
 
   schemacheck:test:
     desc: Test and vet schemacheck, including the integration test that assembles this repository's module
@@ -175,22 +203,48 @@ tasks:
           version="$tag"
           tagged=true
         elif [ -n "$tag" ]; then
+          # In a major release any breaking change left after the allowed
+          # deletions fails here; otherwise it is the --breaking input.
           breaking=""
-          if [ "{{.MAJOR_RAISED}}" != true ]; then
-            status=0
-            "{{.BUF}}" breaking --against "{{.GIT_DIR}}#tag=$tag" || status=$?
-            case "$status" in
-              0) ;;
-              100) breaking="--breaking" ;;
-              *) exit "$status" ;;
-            esac
-          fi
+          status=0
+          "{{.TASK_EXE}}" --exit-code breaking:run || status=$?
+          case "$status" in
+            0) ;;
+            100)
+              if [ "{{.MAJOR_RAISED}}" = true ]; then
+                echo "buf breaking reports a change a major release does not allow" >&2
+                exit 1
+              fi
+              breaking="--breaking"
+              ;;
+            *) exit "$status" ;;
+          esac
+          # Generation inputs that changed since the released commit make a
+          # patch release even when the schemas did not change.
+          generation=""
+          status=0
+          git diff --quiet "$tag^" HEAD -- buf.gen.go.yaml buf.gen.python.yaml release/_go python tools/schemacheck || status=$?
+          case "$status" in
+            0) ;;
+            1) generation="--generation-changed" ;;
+            *) exit "$status" ;;
+          esac
           version="$("{{.SCHEMACHECK}}" release-version --version-major VERSION_MAJOR \
-            --last-tag "$tag" $breaking \
+            --last-tag "$tag" $breaking $generation \
             --base-image "{{.BASE_IMAGE}}" --base-catalogue "{{.BASE}}/catalogue/catalogue.txtpb" \
-            --head-image "{{.HEAD_IMAGE}}" --head-catalogue catalogue/catalogue.txtpb)"
+            --head-image "{{.HEAD_IMAGE}}" --head-catalogue catalogue/catalogue.txtpb)" || {
+            echo "schemacheck release-version failed; its problems are above" >&2
+            exit 1
+          }
         else
-          version="$("{{.SCHEMACHECK}}" release-version --version-major VERSION_MAJOR)"
+          version="$("{{.SCHEMACHECK}}" release-version --version-major VERSION_MAJOR)" || {
+            echo "schemacheck release-version failed; its problems are above" >&2
+            exit 1
+          }
+        fi
+        if ! echo "$version" | grep -Eqx 'none|v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
+          echo "schemacheck release-version printed '$version', neither none nor vX.Y.Z" >&2
+          exit 1
         fi
         # What a dry run builds: the release itself, or the last release
         # again when there is nothing new.
@@ -198,14 +252,51 @@ tasks:
         if [ "$version" = none ]; then
           build_version="$tag"
         fi
+        ref="$(git rev-parse HEAD)"
         echo "version=$version"
         echo "tagged=$tagged"
         echo "build-version=$build_version"
+        echo "ref=$ref"
         if [ -n "${GITHUB_OUTPUT:-}" ]; then
           {
             echo "version=$version"
             echo "tagged=$tagged"
             echo "build-version=$build_version"
+            echo "ref=$ref"
+          } >> "$GITHUB_OUTPUT"
+        fi
+
+  release:retry:
+    desc: "Print what a retry of an earlier release builds (RELEASE_TAG=vX.Y.Z): its version and the master commit it released"
+    requires:
+      vars: [RELEASE_TAG]
+    cmds:
+      - |
+        set -eu
+        tag="{{.RELEASE_TAG}}"
+        if ! echo "$tag" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
+          echo "RELEASE_TAG must be vX.Y.Z, got '$tag'" >&2
+          exit 1
+        fi
+        if ! git rev-parse --verify --quiet "refs/tags/$tag^{commit}" > /dev/null; then
+          echo "No tag $tag" >&2
+          exit 1
+        fi
+        ref="$(git rev-parse "$tag^{commit}^")"
+        # A release commit's parent is a master commit; anything else is not
+        # a release of this repository.
+        if ! git merge-base --is-ancestor "$ref" "$(git rev-parse --verify origin/master 2>/dev/null || git rev-parse --verify master)"; then
+          echo "The parent of $tag, $ref, is not on master" >&2
+          exit 1
+        fi
+        echo "version=$tag"
+        echo "tagged=true"
+        echo "ref=$ref"
+        if [ -n "${GITHUB_OUTPUT:-}" ]; then
+          {
+            echo "version=$tag"
+            echo "tagged=true"
+            echo "ref=$ref"
           } >> "$GITHUB_OUTPUT"
         fi
 
@@ -225,7 +316,7 @@ tasks:
       - >-
         "{{.SCHEMACHECK}}" assemble-go --version "{{.RELEASE_VERSION}}"
         --generated "{{.WORK}}/go/generated" --image "{{.HEAD_IMAGE}}"
-        --catalogue catalogue/catalogue.txtpb --sources release/go
+        --catalogue catalogue/catalogue.txtpb --sources release/_go
         --out "{{.MODULE_DIR}}"
 
   release:go:verify:

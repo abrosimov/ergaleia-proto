@@ -51,7 +51,8 @@ message Usage {
 
 // Where the envelope came from.
 message Source {
-  // The record format: "claude-session-log", "codex-rollout".
+  // The record format: "claude-session-log", "codex-rollout",
+  // "antigravity-conversation".
   string kind = 1;
   // Versions of the tool that wrote the records, sorted.
   repeated string tool_versions = 2;
@@ -106,7 +107,9 @@ message Event {
   optional string total_cost_usd = 16;
   // The provider record, verbatim.
   string raw = 17;
-  // 1-based line of the record in the file it came from.
+  // 1-based position of the record in its source: the line in a log file,
+  // or, for a step of an Antigravity conversation (a SQLite database), the
+  // step's index plus one. Events made from one step share its position.
   int32 line = 18;
 }
 
@@ -167,6 +170,7 @@ message UnknownKey {
 message RecordLocation {
   // The record's Event.agent_id.
   string agent_id = 1;
-  // The record's Event.line.
+  // The record's Event.line: a line of a log file, or an Antigravity step's
+  // index plus one.
   int32 line = 2;
 }
