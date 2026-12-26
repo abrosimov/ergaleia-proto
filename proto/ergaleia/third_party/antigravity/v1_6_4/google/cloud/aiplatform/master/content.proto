@@ -1,0 +1,464 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.google.cloud.aiplatform.master;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/cloud/aiplatform/master/media_metadata.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/cloud/aiplatform/master/tool.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/cloud/aiplatform/master/vertex_rag_data.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/type/date.proto";
+
+message Content {
+  string role = 1;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Part parts = 2;
+}
+
+message SpeechMetadata {
+  string speaker = 1;
+  string style = 2;
+  optional float speed = 4;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.SpeechMetadata.PronunciationReference pronunciation_references = 5;
+  message PronunciationReference {
+    string text = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.Blob audio = 2;
+  }
+}
+
+message ImageMetadata {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.ImageMetadata.ReferenceType reference_type = 1;
+  enum ReferenceType {
+    REFERENCE_TYPE_UNSPECIFIED = 0;
+    BASE_IMAGE = 1;
+    MASK = 2;
+  }
+}
+
+message Part {
+  oneof data {
+    string text = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.Blob inline_data = 2;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FileData file_data = 3;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionCall function_call = 5;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionResponse function_response = 6;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.ExecutableCode executable_code = 8;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.CodeExecutionResult code_execution_result = 9;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.PreprocessedInputs preprocess_inputs = 14;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.Part.ToolCall tool_call = 18;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.Part.ToolResponse tool_response = 19;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionDeclaration function_declaration = 25;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.FunctionRemoval function_removal = 26;
+  }
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.SpeechMetadata speech_metadata = 21;
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.ImageMetadata image_metadata = 27;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.CacheControl cache_control = 28;
+  bool thought = 10;
+  bytes thought_signature = 11;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Part.MediaResolution media_resolution = 12;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Part.MediaProcessing media_processing = 20;
+  oneof metadata {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.VideoMetadata video_metadata = 4;
+    .google.protobuf.Struct custom_metadata = 13;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.DocumentMediaMetadata document_metadata = 22;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.SpreadsheetMetadata spreadsheet_metadata = 23;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.AudioMetadata audio_metadata = 24;
+  }
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Part.InternalSettings internal_settings = 7;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk source_annotations = 15;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.AudioTranscription audio_transcription = 16;
+  bool raw_thought = 17;
+  message MediaResolution {
+    oneof value {
+      .antigravity.v1_6_4.google.cloud.aiplatform.master.Part.MediaResolution.Level level = 1;
+      int32 num_tokens = 2;
+    }
+    enum Level {
+      MEDIA_RESOLUTION_UNSPECIFIED = 0;
+      MEDIA_RESOLUTION_LOW = 1;
+      MEDIA_RESOLUTION_MEDIUM = 2;
+      MEDIA_RESOLUTION_HIGH = 3;
+      MEDIA_RESOLUTION_ULTRA_HIGH = 4;
+    }
+  }
+  message InternalSettings {
+    bool exclude_billing = 1;
+  }
+  message ToolCall {
+    string id = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.ToolType tool_type = 2;
+    .google.protobuf.Struct args = 3;
+  }
+  message ToolResponse {
+    string id = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.ToolType tool_type = 2;
+    .google.protobuf.Struct response = 3;
+  }
+  enum MediaProcessing {
+    MEDIA_PROCESSING_UNSPECIFIED = 0;
+    STATIC = 1;
+    AGENTIC = 2;
+    AUTO = 3;
+  }
+}
+
+message AudioTranscription {
+  string text = 1;
+  string speaker_label = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.AudioTranscription.WordInfo words = 3;
+  string language_code = 4;
+  message WordInfo {
+    string word = 1;
+    .google.protobuf.Duration start_offset = 2;
+    .google.protobuf.Duration end_offset = 3;
+  }
+}
+
+message PreprocessedInput {
+  oneof preprocessed_data {
+    bytes data = 1;
+    string guri = 2;
+  }
+  string mime_type = 3;
+}
+
+message PreprocessedInputs {
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.PreprocessedInput inputs = 1;
+}
+
+message Blob {
+  string mime_type = 1;
+  bytes data = 2;
+  bool will_continue = 3;
+  string display_name = 4;
+  bool tool_input_only = 5;
+}
+
+message FileData {
+  string mime_type = 1;
+  string file_uri = 2;
+  string display_name = 3;
+  bool tool_input_only = 4;
+}
+
+message VideoMetadata {
+  .google.protobuf.Duration start_offset = 1;
+  .google.protobuf.Duration end_offset = 2;
+  double fps = 3;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.VideoMetadata.ContentLayer content_layers = 4;
+  enum ContentLayer {
+    CONTENT_LAYER_UNSPECIFIED = 0;
+    FRAMES = 1;
+    AUDIO = 2;
+    TRANSCRIPT = 3;
+  }
+}
+
+message SafetySetting {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.HarmCategory category = 1;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.SafetySetting.HarmBlockThreshold threshold = 2;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.SafetySetting.HarmBlockMethod method = 4;
+  enum HarmBlockThreshold {
+    HARM_BLOCK_THRESHOLD_UNSPECIFIED = 0;
+    BLOCK_LOW_AND_ABOVE = 1;
+    BLOCK_MEDIUM_AND_ABOVE = 2;
+    BLOCK_ONLY_HIGH = 3;
+    BLOCK_NONE = 4;
+    OFF = 5;
+  }
+  enum HarmBlockMethod {
+    HARM_BLOCK_METHOD_UNSPECIFIED = 0;
+    SEVERITY = 1;
+    PROBABILITY = 2;
+  }
+}
+
+message SafetyRating {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.HarmCategory category = 1;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.SafetyRating.HarmProbability probability = 2;
+  float probability_score = 5;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.SafetyRating.HarmSeverity severity = 6;
+  float severity_score = 7;
+  bool blocked = 3;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.SafetySetting.HarmBlockThreshold overwritten_threshold = 8;
+  enum HarmProbability {
+    HARM_PROBABILITY_UNSPECIFIED = 0;
+    NEGLIGIBLE = 1;
+    LOW = 2;
+    MEDIUM = 3;
+    HIGH = 4;
+  }
+  enum HarmSeverity {
+    HARM_SEVERITY_UNSPECIFIED = 0;
+    HARM_SEVERITY_NEGLIGIBLE = 1;
+    HARM_SEVERITY_LOW = 2;
+    HARM_SEVERITY_MEDIUM = 3;
+    HARM_SEVERITY_HIGH = 4;
+  }
+}
+
+message CitationMetadata {
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Citation citations = 1;
+}
+
+message Citation {
+  int32 start_index = 1;
+  int32 end_index = 2;
+  string uri = 3;
+  string title = 4;
+  string license = 5;
+  .antigravity.v1_6_4.google.type.Date publication_date = 6;
+}
+
+message ImageContext {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.ImageContext.Source source = 1;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.ImageContext.Image image = 2;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.ImageContext.Image thumbnail = 3;
+  message Source {
+    string uri = 1;
+    string title = 2;
+  }
+  message Image {
+    string uri = 1;
+    int32 width = 2;
+    int32 height = 3;
+  }
+}
+
+message YoutubeVideoContext {
+  string youtube_external_id = 1;
+}
+
+message Attachment {
+  oneof attachment_type {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.ImageContext image = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.YoutubeVideoContext youtube_video = 2;
+  }
+}
+
+message Candidate {
+  int32 index = 1;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Content content = 2;
+  double score = 8;
+  double avg_logprobs = 9;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.LogprobsResult logprobs_result = 10;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Candidate.FinishReason finish_reason = 3;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.SafetyRating safety_ratings = 4;
+  optional string finish_message = 5;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.CitationMetadata citation_metadata = 6;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingMetadata grounding_metadata = 7;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.UrlContextMetadata url_context_metadata = 13;
+  bytes continuation_token = 15;
+  enum FinishReason {
+    FINISH_REASON_UNSPECIFIED = 0;
+    STOP = 1;
+    MAX_TOKENS = 2;
+    SAFETY = 3;
+    RECITATION = 4;
+    OTHER = 5;
+    BLOCKLIST = 6;
+    PROHIBITED_CONTENT = 7;
+    SPII = 8;
+    MALFORMED_FUNCTION_CALL = 9;
+    MODEL_ARMOR = 10;
+    IMAGE_SAFETY = 11;
+    IMAGE_PROHIBITED_CONTENT = 12;
+    IMAGE_RECITATION = 13;
+    IMAGE_OTHER = 14;
+    UNEXPECTED_TOOL_CALL = 15;
+    NO_IMAGE = 16;
+    MALFORMED_RESPONSE = 17;
+    CONTINUATION = 18;
+    TOO_MANY_TOOL_CALLS = 19;
+  }
+}
+
+message UrlContextMetadata {
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.UrlMetadata url_metadata = 1;
+}
+
+message UrlMetadata {
+  string retrieved_url = 1;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.UrlMetadata.UrlRetrievalStatus url_retrieval_status = 2;
+  enum UrlRetrievalStatus {
+    URL_RETRIEVAL_STATUS_UNSPECIFIED = 0;
+    URL_RETRIEVAL_STATUS_SUCCESS = 1;
+    URL_RETRIEVAL_STATUS_ERROR = 2;
+  }
+}
+
+message LogprobsResult {
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.LogprobsResult.TopCandidates top_candidates = 1;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.LogprobsResult.Candidate chosen_candidates = 2;
+  message Candidate {
+    optional string token = 1;
+    optional int32 token_id = 3;
+    optional float log_probability = 2;
+  }
+  message TopCandidates {
+    repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.LogprobsResult.Candidate candidates = 1;
+  }
+}
+
+message Segment {
+  int32 part_index = 1;
+  int32 start_index = 2;
+  int32 end_index = 3;
+  string text = 4;
+}
+
+message GroundingChunk {
+  oneof chunk_type {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.Web web = 1;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.Image image = 5;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.RetrievedContext retrieved_context = 2;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.Maps maps = 3;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.MapsImagery maps_imagery = 6;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.GenericReference generic_reference = 9;
+  }
+  string reference_id = 7;
+  map<string, string> chunk_metadata = 4;
+  message Web {
+    optional string uri = 1;
+    optional string title = 2;
+    optional string domain = 3;
+    string text = 4;
+  }
+  message Image {
+    optional string source_uri = 1;
+    optional string image_uri = 2;
+    optional string title = 3;
+    optional string domain = 4;
+  }
+  message RetrievedContext {
+    optional string uri = 1;
+    optional string title = 2;
+    optional string text = 3;
+    optional int32 page_number = 5;
+    optional string document_name = 6;
+    oneof context_details {
+      .antigravity.v1_6_4.google.cloud.aiplatform.master.RagChunk rag_chunk = 4;
+    }
+  }
+  message Maps {
+    optional string uri = 1;
+    optional string title = 2;
+    optional string text = 3;
+    optional string place_id = 4;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.Maps.PlaceAnswerSources place_answer_sources = 5;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.Maps.Route route = 6;
+    message PlaceAnswerSources {
+      repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk.Maps.PlaceAnswerSources.ReviewSnippet review_snippets = 1;
+      message AuthorAttribution {
+        string display_name = 1;
+        string uri = 2;
+        string photo_uri = 3;
+      }
+      message ReviewSnippet {
+        string review_id = 1;
+        string google_maps_uri = 7;
+        string title = 8;
+      }
+    }
+    message Route {
+      int32 distance_meters = 1;
+      .google.protobuf.Duration duration = 2;
+      string encoded_polyline = 3;
+    }
+  }
+  message MapsImagery {
+    optional string title = 1;
+    optional string uri = 2;
+  }
+  message GenericReference {
+    string id = 1;
+  }
+}
+
+message GroundingSupport {
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.Segment segment = 1;
+  repeated int32 grounding_chunk_indices = 2 [packed = true];
+  repeated float confidence_scores = 3 [packed = true];
+  repeated int32 rendered_parts = 4;
+}
+
+message GroundingAttribution {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Segment segment = 1;
+  optional float confidence_score = 2;
+  oneof reference {
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingAttribution.Web web = 3;
+    .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingAttribution.RetrievedContext retrieved_context = 4;
+  }
+  message Web {
+    string uri = 1;
+    string title = 2;
+  }
+  message RetrievedContext {
+    string uri = 1;
+    string title = 2;
+  }
+}
+
+message GroundingMetadata {
+  repeated string web_search_queries = 1;
+  repeated string image_search_queries = 11;
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.SearchEntryPoint search_entry_point = 4;
+  repeated string retrieval_queries = 3;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingAttribution grounding_attributions = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingChunk grounding_chunks = 5;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingSupport grounding_supports = 6;
+  optional .antigravity.v1_6_4.google.cloud.aiplatform.master.RetrievalMetadata retrieval_metadata = 7;
+  optional string google_maps_widget_context_token = 8;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.Attachment attachments = 9;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.GroundingMetadata.SourceFlaggingUri source_flagging_uris = 10;
+  message SourceFlaggingUri {
+    string source_id = 1;
+    string flag_content_uri = 2;
+  }
+}
+
+message SearchEntryPoint {
+  string rendered_content = 1;
+  bytes sdk_blob = 2;
+}
+
+message RetrievalMetadata {
+  float google_search_dynamic_retrieval_score = 2;
+  repeated string vertex_ai_search_attribution_tokens = 3;
+}
+
+message ModalityTokenCount {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Modality modality = 1;
+  int32 token_count = 2;
+}
+
+message CacheWriteModalityTokenCount {
+  string ttl = 1;
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.Modality modality = 2;
+  int32 token_count = 3;
+}
+
+enum HarmCategory {
+  HARM_CATEGORY_UNSPECIFIED = 0;
+  HARM_CATEGORY_HATE_SPEECH = 1;
+  HARM_CATEGORY_DANGEROUS_CONTENT = 2;
+  HARM_CATEGORY_HARASSMENT = 3;
+  HARM_CATEGORY_SEXUALLY_EXPLICIT = 4;
+  HARM_CATEGORY_CIVIC_INTEGRITY = 5;
+  HARM_CATEGORY_IMAGE_HATE = 6;
+  HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT = 7;
+  HARM_CATEGORY_IMAGE_HARASSMENT = 8;
+  HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT = 9;
+  HARM_CATEGORY_JAILBREAK = 10;
+}
+
+enum Modality {
+  MODALITY_UNSPECIFIED = 0;
+  TEXT = 1;
+  IMAGE = 2;
+  VIDEO = 3;
+  AUDIO = 4;
+  DOCUMENT = 5;
+}

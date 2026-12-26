@@ -1,0 +1,31 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.google.internal.cloud.code.v1internal;
+
+message RemoteContext {
+  .antigravity.v1_6_4.google.internal.cloud.code.v1internal.RemoteContext.RagState rag_state = 1;
+  repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.RemoteSnippet remote_snippets = 2;
+  enum RagState {
+    RAG_STATE_UNSPECIFIED = 0;
+    RAG_DISABLED = 1;
+    RAG_FOUND = 2;
+    RAG_NOT_FOUND = 3;
+    RAG_ERROR = 4;
+  }
+}
+
+message RemoteSnippet {
+  .antigravity.v1_6_4.google.internal.cloud.code.v1internal.RemoteSnippet.SnippetType type = 1;
+  string content = 2;
+  string file_url = 3;
+  string file_path = 4;
+  string repo_url = 5;
+  enum SnippetType {
+    UNKNOWN = 0;
+    CODE = 1;
+    SUMMARY = 2;
+  }
+}

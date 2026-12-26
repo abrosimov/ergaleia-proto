@@ -40,13 +40,123 @@ jobs:
       contents: read
     uses: abrosimov/.github/.github/workflows/gitleaks.yml@e36e256f06b78fa6c96fe6ab0dd3e58a2c120462 # master
 
+  # buf lint, buf breaking against the last tag, the schemacheck tests and
+  # the catalogue and frozen checks.
+  check:
+    name: check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      # The full history and every tag: the checks compare with the last
+      # release, which sits on a commit outside master.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/schemacheck/go.mod
+          cache-dependency-path: |
+            tools/schemacheck/go.sum
+            Taskfile.yml
+
+      - name: Set up Task
+        uses: abrosimov/.github/.github/actions/setup-task@e36e256f06b78fa6c96fe6ab0dd3e58a2c120462 # master
+
+      - name: Check
+        run: task check
+
+  # The version the release would compute, so a change the release would
+  # refuse fails here. With nothing new since the last tag, the dry run
+  # builds that tag's version again.
+  version:
+    name: version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      build-version: ${{ steps.version.outputs.build-version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/schemacheck/go.mod
+          cache-dependency-path: |
+            tools/schemacheck/go.sum
+            Taskfile.yml
+
+      - name: Set up Task
+        uses: abrosimov/.github/.github/actions/setup-task@e36e256f06b78fa6c96fe6ab0dd3e58a2c120462 # master
+
+      - name: Compute the version
+        id: version
+        run: task release:version
+
+  # The release's Go side up to, not including, the tag push: the same
+  # Taskfile targets release-proto-go.yml runs. That workflow is not called
+  # here because its tag job requests contents: write, which GitHub checks
+  # before it evaluates the job's if (actions/runner#4151).
+  go:
+    name: go
+    needs: version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/schemacheck/go.mod
+          cache-dependency-path: |
+            tools/schemacheck/go.sum
+            Taskfile.yml
+
+      - name: Set up Task
+        uses: abrosimov/.github/.github/actions/setup-task@e36e256f06b78fa6c96fe6ab0dd3e58a2c120462 # master
+
+      - name: Assemble and verify the Go module
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.build-version }}
+        run: task dry-run:go
+
+  # The release's Python side up to, not including, the upload to PyPI.
+  python:
+    name: python
+    needs: version
+    permissions:
+      contents: read
+    uses: abrosimov/.github/.github/workflows/release-python.yml@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
+    with:
+      version: ${{ needs.version.outputs.build-version }}
+      working-directory: python
+      generate: python:generate
+      go-version-file: tools/schemacheck/go.mod
+      import-check: |
+        ergaleia.transcript.v1.transcript_pb2
+        ergaleia.third_party.antigravity.v1_6_4.third_party.gemini_coder.proto.trajectory_pb2
+      runs-on: ubuntu-26.04
+
   # The one check the baseline ruleset requires, in every repository. Every
   # other job belongs in needs; a job skipped on purpose does not fail it.
   required:
     name: required
     if: always()
-    needs: [actionlint, gitleaks]
+    needs: [actionlint, gitleaks, check, version, go, python]
     runs-on: ubuntu-26.04
     steps:
       - name: All jobs passed
-        run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false

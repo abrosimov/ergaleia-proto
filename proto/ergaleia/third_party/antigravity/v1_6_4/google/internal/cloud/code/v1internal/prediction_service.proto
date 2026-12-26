@@ -1,0 +1,73 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.google.internal.cloud.code.v1internal;
+
+import "ergaleia/third_party/antigravity/v1_6_4/google/cloud/aiplatform/master/prediction_service.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/internal/cloud/code/v1internal/credits.proto";
+import "ergaleia/third_party/antigravity/v1_6_4/google/internal/cloud/code/v1internal/remote_context.proto";
+
+message GenerateContentResponse {
+  .antigravity.v1_6_4.google.cloud.aiplatform.master.GenerateContentResponse response = 1;
+  string trace_id = 2;
+  repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.Credits consumed_credits = 3;
+  repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.Credits remaining_credits = 4;
+  .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata metadata = 5;
+  message Metadata {
+    .antigravity.v1_6_4.google.internal.cloud.code.v1internal.RemoteContext remote_context = 1;
+    .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals safety_signals = 2;
+    message SafetySignals {
+      .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.IntrospectionVerdicts introspection_verdicts = 1;
+      .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.EmbeddingVerdicts embedding_verdicts = 2;
+      .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.SybillVerdicts sybill_verdicts = 3;
+      .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.IntrospectionScores introspection_scores = 4;
+      message IntrospectionVerdicts {
+        repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.IntrospectionVerdicts.Result results = 1;
+        message Result {
+          string name = 1;
+          string label = 2;
+          .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.IntrospectionVerdicts.Verdict verdict = 3;
+        }
+        enum Verdict {
+          VERDICT_UNSPECIFIED = 0;
+          NON_VIOLATIVE = 1;
+          VIOLATIVE = 2;
+        }
+      }
+      message EmbeddingVerdicts {
+        repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.EmbeddingVerdicts.CorpusResult results = 1;
+        message CorpusResult {
+          string name = 1;
+          string corpus = 2;
+          .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.EmbeddingVerdicts.Verdict verdict = 3;
+        }
+        enum Verdict {
+          VERDICT_UNSPECIFIED = 0;
+          NON_VIOLATIVE = 1;
+          VIOLATIVE = 2;
+        }
+      }
+      message SybillVerdicts {
+        .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.SybillVerdicts.Verdict verdict = 1;
+        enum Verdict {
+          VERDICT_UNSPECIFIED = 0;
+          NON_VIOLATIVE = 1;
+          VIOLATIVE = 2;
+        }
+      }
+      message IntrospectionScores {
+        repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.IntrospectionScores.ClassifierResult results = 1;
+        message HeadScore {
+          string label = 1;
+          float score = 2;
+        }
+        message ClassifierResult {
+          string name = 1;
+          repeated .antigravity.v1_6_4.google.internal.cloud.code.v1internal.GenerateContentResponse.Metadata.SafetySignals.IntrospectionScores.HeadScore head_scores = 2;
+        }
+      }
+    }
+  }
+}

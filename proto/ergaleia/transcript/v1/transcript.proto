@@ -1,0 +1,176 @@
+// The universal transcript envelope: provider records kept verbatim, with the
+// metadata needed to read them without knowing the provider.
+//
+// Wire format: canonical proto-JSON, one Envelope per file. The normalised
+// fields are a projection; `raw` is the record they were read from, so a
+// better normaliser can be run over stored envelopes without the original
+// session file.
+//
+// Counts are `int32`, not `int64`: canonical proto-JSON renders an int64 as a
+// quoted string.
+
+syntax = "proto3";
+
+package ergaleia.transcript.v1;
+
+// What an event is, after normalisation.
+enum EventKind {
+  // Never written.
+  EVENT_KIND_UNSPECIFIED = 0;
+  // Text the human typed.
+  EVENT_KIND_USER_TEXT = 1;
+  // Visible text the model produced.
+  EVENT_KIND_ASSISTANT_TEXT = 2;
+  // Reasoning the model produced. The text may be empty when the provider
+  // redacts it.
+  EVENT_KIND_ASSISTANT_THINKING = 3;
+  // The model called a tool.
+  EVENT_KIND_TOOL_USE = 4;
+  // A tool's answer, fed back to the model.
+  EVENT_KIND_TOOL_RESULT = 5;
+  // A hook ran; text holds the hook commands, one per line.
+  EVENT_KIND_HOOK_SUMMARY = 6;
+  // A running cost snapshot the tool wrote about the session.
+  EVENT_KIND_COST_STATE = 7;
+  // A record this normaliser does not read. Kept so nothing is lost and
+  // nothing is silently dropped; see record_type.
+  EVENT_KIND_OTHER = 8;
+}
+
+// Token usage of one model response.
+message Usage {
+  // Fresh input tokens.
+  optional int32 input_tokens = 1;
+  // Output tokens, thinking included.
+  optional int32 output_tokens = 2;
+  // Input tokens written to the prompt cache.
+  optional int32 cache_creation_input_tokens = 3;
+  // Input tokens served from the prompt cache.
+  optional int32 cache_read_input_tokens = 4;
+}
+
+// Where the envelope came from.
+message Source {
+  // The record format: "claude-session-log", "codex-rollout",
+  // "antigravity-conversation".
+  string kind = 1;
+  // Versions of the tool that wrote the records, sorted.
+  repeated string tool_versions = 2;
+  // The file the records were read from, as given to the reader.
+  string origin_path = 3;
+  // Version of ergaleia that produced the envelope.
+  string ergaleia_version = 4;
+  // The vendor schema revision the records were decoded with: the directory
+  // under ergaleia/third_party/<vendor>/, e.g. "v1" or "v1_6_4".
+  string schema_revision = 5;
+  // True when tool_versions was given to the reader rather than read from the
+  // records.
+  bool tool_versions_assumed = 6;
+}
+
+// One normalised element of a session. A provider record that carries several
+// content blocks yields several events with the same `raw`.
+message Event {
+  // Position in the envelope, from 0.
+  int32 seq = 1;
+  // The provider's record id.
+  string uuid = 2;
+  // The record this one answers; empty at the root.
+  string parent_uuid = 3;
+  // Empty on the main thread; the subagent's id otherwise.
+  string agent_id = 4;
+  // RFC 3339, as written. Empty on records that carry none.
+  string timestamp = 5;
+  // Normalised kind.
+  EventKind kind = 6;
+  // The provider's own type, with its subtype after a dot where it has one.
+  string record_type = 7;
+  // Text of the block: prose, thinking, tool result or hook commands.
+  string text = 8;
+  // The model response this event is part of. Every event of one response
+  // repeats the response's usage; count a message_id once.
+  string message_id = 9;
+  // Model that produced the response.
+  string model = 10;
+  // Usage of the response, when the record carries it.
+  optional Usage usage = 11;
+  // Links a tool use to its result.
+  string tool_use_id = 12;
+  // Tool called.
+  string tool_name = 13;
+  // The tool input as the exact JSON text the provider wrote.
+  string tool_input_json = 14;
+  // Whether the tool or hook reported failure. Absent when the record does
+  // not say.
+  optional bool is_error = 15;
+  // Session cost so far, as a decimal string. Only on COST_STATE.
+  optional string total_cost_usd = 16;
+  // The provider record, verbatim.
+  string raw = 17;
+  // 1-based position of the record in its source: the line in a log file,
+  // or, for a step of an Antigravity conversation (a SQLite database), the
+  // step's index plus one. Events made from one step share its position.
+  int32 line = 18;
+}
+
+// A session: its identity and its events in file order, subagents after the
+// main thread.
+message Envelope {
+  // Provenance.
+  Source source = 1;
+  // The provider's session id.
+  string session_id = 2;
+  // Working directory the session ran in.
+  string cwd = 3;
+  // Git branch at the start.
+  string git_branch = 4;
+  // The events.
+  repeated Event events = 5;
+  // What the vendor schema did not describe in the records read.
+  Diagnostics diagnostics = 6;
+}
+
+// What the reader met that the vendor schema does not describe. Empty when
+// the schema described every record and key.
+message Diagnostics {
+  // Record types no message of the vendor schema decodes, one entry per type,
+  // sorted by record_type.
+  repeated UnknownRecordType unknown_record_types = 1;
+  // Keys the vendor schema does not declare, inside records it decodes, one
+  // entry per record type and key path, sorted by record_type then key_path.
+  repeated UnknownKey unknown_keys = 2;
+}
+
+// A record type the vendor schema does not know.
+message UnknownRecordType {
+  // The record's type, written as in Event.record_type.
+  string record_type = 1;
+  // Records of this type.
+  int32 count = 2;
+  // The first record of this type.
+  RecordLocation first = 3;
+}
+
+// A key the vendor schema does not declare.
+message UnknownKey {
+  // Type of the records the key was met in, written as in Event.record_type.
+  string record_type = 1;
+  // Path of the key from the record's root: object keys joined by ".", an
+  // array element written as "[]" after its key, e.g.
+  // "message.content[].citations". In a binary record, field numbers stand in
+  // for names.
+  string key_path = 2;
+  // Records of this type carrying the key.
+  int32 count = 3;
+  // The first record carrying the key.
+  RecordLocation first = 4;
+}
+
+// Where a record is, in the terms Event uses.
+message RecordLocation {
+  // The record's Event.agent_id.
+  string agent_id = 1;
+  // The record's Event.line: a line of a log file, or an Antigravity step's
+  // index plus one.
+  int32 line = 2;
+}

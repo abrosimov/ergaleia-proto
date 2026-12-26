@@ -1,0 +1,90 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+edition = "2024";
+option features.field_presence = IMPLICIT;
+option features.enum_type = OPEN;
+option features.utf8_validation = NONE;
+option features.enforce_naming_style = STYLE_LEGACY;
+
+package antigravity.v1_6_4.genai;
+
+import "ergaleia/third_party/antigravity/v1_6_4/learning/genai/api/interactions/proto/content.proto";
+
+message AgentToolCallStep {
+  oneof call {
+    .antigravity.v1_6_4.genai.InvokeSubagentCall invoke_subagent = 1;
+    .antigravity.v1_6_4.genai.SendMessageCall send_message = 2;
+    .antigravity.v1_6_4.genai.ManageSubagentsCall manage_subagents = 3;
+    .antigravity.v1_6_4.genai.DefineSubagentCall define_subagent = 4;
+  }
+}
+
+message AgentToolResultStep {
+  oneof result {
+    .antigravity.v1_6_4.genai.InvokeSubagentResult invoke_subagent = 1;
+    .antigravity.v1_6_4.genai.SendMessageResult send_message = 2;
+    .antigravity.v1_6_4.genai.ManageSubagentsResult manage_subagents = 3;
+    .antigravity.v1_6_4.genai.DefineSubagentResult define_subagent = 4;
+  }
+}
+
+message InvokeSubagentCall {
+  string type_name = 1;
+  string role = 2;
+  repeated .antigravity.v1_6_4.genai.Content prompt = 3;
+}
+
+message InvokeSubagentResult {
+  repeated .antigravity.v1_6_4.genai.InvokeSubagentResult.Subagent subagents = 1;
+  message Subagent {
+    string interaction_id = 1;
+    string type_name = 2;
+    string role = 3;
+  }
+}
+
+message SendMessageCall {
+  string recipient = 1;
+  repeated .antigravity.v1_6_4.genai.Content message = 2;
+}
+
+message SendMessageResult {
+}
+
+message ManageSubagentsCall {
+  .antigravity.v1_6_4.genai.ManageSubagentsCall.Action action = 1;
+  repeated string interaction_ids = 2;
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_LIST = 1;
+    ACTION_KILL = 2;
+    ACTION_KILL_ALL = 3;
+  }
+}
+
+message ManageSubagentsResult {
+  repeated .antigravity.v1_6_4.genai.ManagedSubagent subagents = 1;
+}
+
+message ManagedSubagent {
+  string interaction_id = 1;
+  .antigravity.v1_6_4.genai.ManagedSubagent.Status status = 2;
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_IN_PROGRESS = 1;
+    STATUS_IDLE = 2;
+    STATUS_REQUIRES_ACTION = 3;
+    STATUS_FAILED = 4;
+    STATUS_CANCELLED = 5;
+  }
+}
+
+message DefineSubagentCall {
+  string name = 1;
+  string description = 2;
+  string system_prompt = 3;
+}
+
+message DefineSubagentResult {
+}

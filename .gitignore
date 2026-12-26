@@ -1,5 +1,6 @@
 # Local tool state
 .hermetic/
+.task/
 
 # Claude Code: personal instructions and settings, worktrees, local agent memory
 CLAUDE.local.md
@@ -20,3 +21,9 @@ AGENTS.override.md
 # OS and IDE
 .DS_Store
 .idea/
+
+# Generated code: written by buf generate; only a release commit carries the Go module
+/ergaleia/
+/python/src/
+/go.mod
+/go.sum

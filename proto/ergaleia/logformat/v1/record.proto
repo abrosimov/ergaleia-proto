@@ -1,0 +1,33 @@
+// Options that tie a message of a vendor log schema to the records it decodes.
+//
+// A vendor log in JSON Lines carries records of several types. A message with
+// the `record` option decodes, as proto-JSON, every record whose keys hold the
+// values its discriminators name. No two messages of one package match the
+// same record.
+
+syntax = "proto3";
+
+package ergaleia.logformat.v1;
+
+import "google/protobuf/descriptor.proto";
+
+// The records a message decodes.
+message RecordSelector {
+  // Conditions a record must meet, all of them.
+  repeated Discriminator discriminators = 1;
+}
+
+// One condition on a record.
+message Discriminator {
+  // Path of a string-valued key from the record's root, object keys joined by
+  // ".", e.g. "type" or "payload.type".
+  string key_path = 1;
+  // The value the key holds.
+  string value = 2;
+}
+
+extend google.protobuf.MessageOptions {
+  // The records this message decodes; absent on messages that are not a
+  // whole record.
+  RecordSelector record = 51062;
+}

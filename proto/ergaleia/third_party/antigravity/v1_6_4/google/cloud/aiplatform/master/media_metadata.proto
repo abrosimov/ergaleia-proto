@@ -1,0 +1,36 @@
+// Printed from the descriptors embedded in agy 1.6.4 by
+// ai/tools/probes/2026-12/agy-trajectory-schema. Do not edit.
+
+syntax = "proto3";
+
+package antigravity.v1_6_4.google.cloud.aiplatform.master;
+
+import "google/protobuf/duration.proto";
+
+message DocumentMediaMetadata {
+  optional int32 start_page = 1;
+  optional int32 end_page = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.DocumentMediaMetadata.ContentLayer content_layers = 3;
+  enum ContentLayer {
+    CONTENT_LAYER_UNSPECIFIED = 0;
+    PAGE_IMAGE = 1;
+    PAGE_TEXT = 2;
+  }
+}
+
+message SpreadsheetMetadata {
+  optional string visible_cells = 1;
+  optional int32 sheet_index = 2;
+  repeated .antigravity.v1_6_4.google.cloud.aiplatform.master.SpreadsheetMetadata.ContentLayer content_layers = 3;
+  enum ContentLayer {
+    CONTENT_LAYER_UNSPECIFIED = 0;
+    DATA = 1;
+    FORMULAS = 2;
+    VISUAL = 3;
+  }
+}
+
+message AudioMetadata {
+  .google.protobuf.Duration start_offset = 1;
+  .google.protobuf.Duration end_offset = 2;
+}

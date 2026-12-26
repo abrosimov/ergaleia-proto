@@ -1,0 +1,1448 @@
+// The records of a Codex rollout: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl,
+// one JSON object per line. Every line carries timestamp, type, ordinal and a
+// payload object; payloads of response_item and event_msg carry a type of
+// their own.
+//
+// Each *Line message decodes one whole line as proto-JSON; the record option
+// names the keys that select it. json_name is the vendor's key. Keys whose
+// content the vendor does not fix are google.protobuf.Struct, ListValue or
+// Value.
+
+syntax = "proto3";
+
+package ergaleia.third_party.codex.v1;
+
+import "ergaleia/logformat/v1/record.proto";
+import "google/protobuf/struct.proto";
+
+// The identity of the thread the rollout records.
+message SessionMetaLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "session_meta"}]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "session_meta".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The thread's identity.
+  SessionMeta payload = 4 [json_name = "payload"];
+}
+
+// The payload of a session_meta line.
+message SessionMeta {
+  // The thread id.
+  string id = 1 [json_name = "id"];
+  // When the thread started, RFC 3339.
+  string timestamp = 2 [json_name = "timestamp"];
+  // Working directory of the thread.
+  string cwd = 3 [json_name = "cwd"];
+  // The client that started the thread, e.g. "codex_cli_rs".
+  string originator = 4 [json_name = "originator"];
+  // Codex version that wrote the rollout.
+  string cli_version = 5 [json_name = "cli_version"];
+  // What started the thread: a string such as "cli", or an object naming the
+  // parent of a subagent thread.
+  google.protobuf.Value source = 6 [json_name = "source"];
+  // The model provider, e.g. "openai".
+  string model_provider = 7 [json_name = "model_provider"];
+  // The base instructions given to the model.
+  google.protobuf.Struct base_instructions = 8 [json_name = "base_instructions"];
+  // The model's context window.
+  google.protobuf.Struct context_window = 9 [json_name = "context_window"];
+  // Git state of the working directory.
+  Git git = 10 [json_name = "git"];
+  // How the thread's history is kept.
+  string history_mode = 11 [json_name = "history_mode"];
+  // The session the thread belongs to.
+  string session_id = 12 [json_name = "session_id"];
+  // What kind of thread it is.
+  string thread_source = 13 [json_name = "thread_source"];
+  // Whether the thread is scoped to an account.
+  bool account_scoped = 14 [json_name = "account_scoped"];
+  // Nickname of the subagent.
+  string agent_nickname = 15 [json_name = "agent_nickname"];
+  // Path of the subagent in the agent tree; absent on a root thread.
+  string agent_path = 16 [json_name = "agent_path"];
+  // Role of the subagent.
+  string agent_role = 17 [json_name = "agent_role"];
+  // Account that created the thread.
+  string creator_account_id = 18 [json_name = "creator_account_id"];
+  // User that created the thread.
+  string creator_user_id = 19 [json_name = "creator_user_id"];
+  // The thread this one was forked from.
+  string forked_from_id = 20 [json_name = "forked_from_id"];
+  // Version of the multi-agent protocol.
+  string multi_agent_version = 21 [json_name = "multi_agent_version"];
+  // The parent thread; absent on a root thread.
+  string parent_thread_id = 22 [json_name = "parent_thread_id"];
+  // Workspace roots of the runtime.
+  google.protobuf.ListValue runtime_workspace_roots = 23 [json_name = "runtime_workspace_roots"];
+  // Ordinal where a subagent thread's own history begins; lines below it are
+  // the parent's, forked into it.
+  optional int64 subagent_history_start_ordinal = 24 [json_name = "subagent_history_start_ordinal"];
+}
+
+// Git state of a thread's working directory.
+message Git {
+  // The branch.
+  string branch = 1 [json_name = "branch"];
+  // The commit checked out.
+  string commit_hash = 2 [json_name = "commit_hash"];
+  // URL of the remote.
+  string repository_url = 3 [json_name = "repository_url"];
+}
+
+// The settings of a turn.
+message TurnContextLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "turn_context"}]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "turn_context".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The turn's settings.
+  TurnContext payload = 4 [json_name = "payload"];
+}
+
+// The payload of a turn_context line.
+message TurnContext {
+  // The turn.
+  string turn_id = 1 [json_name = "turn_id"];
+  // The root thread's turn this one serves.
+  string root_turn_id = 2 [json_name = "root_turn_id"];
+  // Working directory of the turn.
+  string cwd = 3 [json_name = "cwd"];
+  // The model the turn uses.
+  string model = 4 [json_name = "model"];
+  // Reasoning effort.
+  string effort = 5 [json_name = "effort"];
+  // Reasoning summary setting.
+  string summary = 6 [json_name = "summary"];
+  // Approval policy.
+  string approval_policy = 7 [json_name = "approval_policy"];
+  // Who reviews approvals.
+  string approvals_reviewer = 8 [json_name = "approvals_reviewer"];
+  // Collaboration mode.
+  google.protobuf.Struct collaboration_mode = 9 [json_name = "collaboration_mode"];
+  // Hash of the turn's configuration.
+  string comp_hash = 10 [json_name = "comp_hash"];
+  // The date given to the model.
+  string current_date = 11 [json_name = "current_date"];
+  // Cyber access programme in force.
+  string cyber_access_program = 12 [json_name = "cyber_access_program"];
+  // Plugins disabled for the turn.
+  google.protobuf.ListValue disabled_plugin_ids = 13 [json_name = "disabled_plugin_ids"];
+  // File-system sandbox policy.
+  google.protobuf.Struct file_system_sandbox_policy = 14 [json_name = "file_system_sandbox_policy"];
+  // Version of the multi-agent protocol.
+  string multi_agent_version = 15 [json_name = "multi_agent_version"];
+  // Permission profile.
+  google.protobuf.Struct permission_profile = 16 [json_name = "permission_profile"];
+  // Personality setting.
+  string personality = 17 [json_name = "personality"];
+  // Whether a realtime session is active.
+  bool realtime_active = 18 [json_name = "realtime_active"];
+  // Sandbox policy.
+  google.protobuf.Struct sandbox_policy = 19 [json_name = "sandbox_policy"];
+  // The time zone given to the model.
+  string timezone = 20 [json_name = "timezone"];
+  // Workspace roots of the turn.
+  google.protobuf.ListValue workspace_roots = 21 [json_name = "workspace_roots"];
+}
+
+// Token usage of one model response.
+message TokenUsageRecordLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "token_usage_record"}]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "token_usage_record".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The usage.
+  TokenUsageRecord payload = 4 [json_name = "payload"];
+}
+
+// The payload of a token_usage_record line.
+message TokenUsageRecord {
+  // The model that answered.
+  string model = 1 [json_name = "model"];
+  // The response the usage is of.
+  string response_id = 2 [json_name = "response_id"];
+  // The root thread's turn.
+  string root_turn_id = 3 [json_name = "root_turn_id"];
+  // The session.
+  string session_id = 4 [json_name = "session_id"];
+  // The thread.
+  string thread_id = 5 [json_name = "thread_id"];
+  // The turn.
+  string turn_id = 6 [json_name = "turn_id"];
+  // Usage of this response.
+  TokenUsage usage = 7 [json_name = "usage"];
+  // Usage of the turn so far.
+  TokenUsage turn_token_usage = 8 [json_name = "turn_token_usage"];
+  // Usage of the thread so far.
+  TokenUsage thread_token_usage = 9 [json_name = "thread_token_usage"];
+}
+
+// Token counts as Codex reports them.
+message TokenUsage {
+  // Input tokens, cached ones included.
+  optional int64 input_tokens = 1 [json_name = "input_tokens"];
+  // Input tokens served from the cache.
+  optional int64 cached_input_tokens = 2 [json_name = "cached_input_tokens"];
+  // Input tokens written to the cache.
+  optional int64 cache_write_input_tokens = 3 [json_name = "cache_write_input_tokens"];
+  // Output tokens, reasoning included.
+  optional int64 output_tokens = 4 [json_name = "output_tokens"];
+  // Output tokens spent on reasoning.
+  optional int64 reasoning_output_tokens = 5 [json_name = "reasoning_output_tokens"];
+  // Input and output tokens.
+  optional int64 total_tokens = 6 [json_name = "total_tokens"];
+}
+
+// A snapshot of the world state.
+message WorldStateLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "world_state"}]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "world_state".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The snapshot.
+  WorldState payload = 4 [json_name = "payload"];
+}
+
+// The payload of a world_state line.
+message WorldState {
+  // Whether the snapshot is full rather than a change.
+  bool full = 1 [json_name = "full"];
+  // The state.
+  google.protobuf.Struct state = 2 [json_name = "state"];
+}
+
+// Routing metadata of a message between agents.
+message InterAgentCommunicationMetadataLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "inter_agent_communication_metadata"}]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "inter_agent_communication_metadata".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The metadata.
+  InterAgentCommunicationMetadata payload = 4 [json_name = "payload"];
+}
+
+// The payload of an inter_agent_communication_metadata line.
+message InterAgentCommunicationMetadata {
+  // Whether the message starts a turn.
+  bool trigger_turn = 1 [json_name = "trigger_turn"];
+}
+
+// The history that replaced the thread's history on compaction.
+message CompactedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [{key_path: "type", value: "compacted"}]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "compacted".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The compaction.
+  Compacted payload = 4 [json_name = "payload"];
+}
+
+// The payload of a compacted line.
+message Compacted {
+  // The summary message.
+  string message = 1 [json_name = "message"];
+  // The history that replaces the compacted one.
+  google.protobuf.ListValue replacement_history = 2 [json_name = "replacement_history"];
+  // Metadata of the replacement history's items.
+  google.protobuf.ListValue replacement_history_metadata = 3 [json_name = "replacement_history_metadata"];
+  // The response that produced the compaction.
+  string compaction_response_id = 4 [json_name = "compaction_response_id"];
+  // The first context window of the thread.
+  string first_window_id = 5 [json_name = "first_window_id"];
+  // The context window compacted.
+  string previous_window_id = 6 [json_name = "previous_window_id"];
+  // The context window that starts.
+  string window_id = 7 [json_name = "window_id"];
+  // Number of the window that starts.
+  int64 window_number = 8 [json_name = "window_number"];
+  // History kept for the approval guardian.
+  google.protobuf.ListValue guardian_history = 9 [json_name = "guardian_history"];
+  // The last token usage record before compaction.
+  google.protobuf.Struct latest_token_usage_record = 10 [json_name = "latest_token_usage_record"];
+  // What a resumed thread needs.
+  google.protobuf.Struct resume_metadata = 11 [json_name = "resume_metadata"];
+  // Context retained across the compaction.
+  google.protobuf.Struct retained_context = 12 [json_name = "retained_context"];
+}
+
+// A message to or from the model.
+message MessageLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "message"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The message.
+  Message payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type message.
+message Message {
+  // "message".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // Encrypted content of the item.
+  string encrypted_content = 4 [json_name = "encrypted_content"];
+  // The item's status, e.g. "completed".
+  string status = 5 [json_name = "status"];
+  // "user", "assistant" or "developer".
+  string role = 6 [json_name = "role"];
+  // The message's content blocks.
+  repeated ContentBlock content = 7 [json_name = "content"];
+  // Phase of an assistant message: "final_answer" marks the answer given to
+  // the user; other phases are commentary.
+  string phase = 8 [json_name = "phase"];
+}
+
+// One content block of a message.
+message ContentBlock {
+  // "input_text", "output_text", "input_image" or "encrypted_content".
+  string type = 1 [json_name = "type"];
+  // Text of a text block.
+  string text = 2 [json_name = "text"];
+  // Annotations of an output_text block.
+  google.protobuf.ListValue annotations = 3 [json_name = "annotations"];
+  // Log probabilities of an output_text block.
+  google.protobuf.ListValue logprobs = 4 [json_name = "logprobs"];
+  // Detail level of an input_image block.
+  string detail = 5 [json_name = "detail"];
+  // URL of an input_image block.
+  string image_url = 6 [json_name = "image_url"];
+  // Content of an encrypted_content block.
+  string encrypted_content = 7 [json_name = "encrypted_content"];
+}
+
+// The model's reasoning.
+message ReasoningLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "reasoning"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The reasoning.
+  Reasoning payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type reasoning.
+message Reasoning {
+  // "reasoning".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The reasoning, encrypted.
+  string encrypted_content = 4 [json_name = "encrypted_content"];
+  // Summary of the reasoning, one block per part.
+  repeated SummaryBlock summary = 5 [json_name = "summary"];
+  // The reasoning in clear; null when not given.
+  google.protobuf.Value content = 6 [json_name = "content"];
+}
+
+// One part of a reasoning summary.
+message SummaryBlock {
+  // "summary_text".
+  string type = 1 [json_name = "type"];
+  // The text.
+  string text = 2 [json_name = "text"];
+}
+
+// A call of a function tool.
+message FunctionCallLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "function_call"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The call.
+  FunctionCall payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type function_call.
+message FunctionCall {
+  // "function_call".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // Encrypted content of the item.
+  string encrypted_content = 4 [json_name = "encrypted_content"];
+  // The item's status.
+  string status = 5 [json_name = "status"];
+  // The tool called.
+  string name = 6 [json_name = "name"];
+  // Namespace of the tool, e.g. an MCP server.
+  string namespace = 7 [json_name = "namespace"];
+  // The arguments, as JSON text.
+  string arguments = 8 [json_name = "arguments"];
+  // Links the call to its output.
+  string call_id = 9 [json_name = "call_id"];
+}
+
+// A call of a free-form tool, such as exec or apply_patch.
+message CustomToolCallLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "custom_tool_call"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The call.
+  CustomToolCall payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type custom_tool_call.
+message CustomToolCall {
+  // "custom_tool_call".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // Encrypted content of the item.
+  string encrypted_content = 4 [json_name = "encrypted_content"];
+  // The item's status.
+  string status = 5 [json_name = "status"];
+  // The tool called.
+  string name = 6 [json_name = "name"];
+  // The free-form input.
+  string input = 7 [json_name = "input"];
+  // Links the call to its output.
+  string call_id = 8 [json_name = "call_id"];
+}
+
+// The output of a function tool.
+message FunctionCallOutputLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "function_call_output"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The output.
+  FunctionCallOutput payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type function_call_output.
+message FunctionCallOutput {
+  // "function_call_output".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The call this output answers.
+  string call_id = 4 [json_name = "call_id"];
+  // The output: a string, or an array of objects each of which decodes as
+  // ContentBlock.
+  google.protobuf.Value output = 5 [json_name = "output"];
+  // The tool called.
+  string name = 6 [json_name = "name"];
+  // Namespace of the tool.
+  string namespace = 7 [json_name = "namespace"];
+}
+
+// The output of a free-form tool.
+message CustomToolCallOutputLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "custom_tool_call_output"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The output.
+  CustomToolCallOutput payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type custom_tool_call_output.
+message CustomToolCallOutput {
+  // "custom_tool_call_output".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The call this output answers.
+  string call_id = 4 [json_name = "call_id"];
+  // The output: a string, or an array of objects each of which decodes as
+  // ContentBlock.
+  google.protobuf.Value output = 5 [json_name = "output"];
+}
+
+// A web search the model ran.
+message WebSearchCallLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "web_search_call"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The search.
+  WebSearchCall payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type web_search_call.
+message WebSearchCall {
+  // "web_search_call".
+  string type = 1 [json_name = "type"];
+  // The item id; also links the call to its end event.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The item's status.
+  string status = 4 [json_name = "status"];
+  // What the search did: a query, or a page opened.
+  google.protobuf.Struct action = 5 [json_name = "action"];
+}
+
+// A search for tools the model ran.
+message ToolSearchCallLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "tool_search_call"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The search.
+  ToolSearchCall payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type tool_search_call.
+message ToolSearchCall {
+  // "tool_search_call".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The item's status.
+  string status = 4 [json_name = "status"];
+  // Links the call to its output.
+  string call_id = 5 [json_name = "call_id"];
+  // Where the search ran, e.g. "client".
+  string execution = 6 [json_name = "execution"];
+  // The arguments: an object, or JSON text.
+  google.protobuf.Value arguments = 7 [json_name = "arguments"];
+}
+
+// The tools a tool search found.
+message ToolSearchOutputLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "tool_search_output"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The output.
+  ToolSearchOutput payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type tool_search_output.
+message ToolSearchOutput {
+  // "tool_search_output".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The item's status.
+  string status = 4 [json_name = "status"];
+  // The call this output answers.
+  string call_id = 5 [json_name = "call_id"];
+  // Where the search ran, e.g. "client".
+  string execution = 6 [json_name = "execution"];
+  // The tools found.
+  google.protobuf.ListValue tools = 7 [json_name = "tools"];
+}
+
+// A message another agent sent to this thread.
+message AgentMessageLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "agent_message"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The message.
+  AgentMessage payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type agent_message.
+message AgentMessage {
+  // "agent_message".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The sending agent.
+  string author = 4 [json_name = "author"];
+  // The receiving agent.
+  string recipient = 5 [json_name = "recipient"];
+  // The message's content blocks.
+  repeated ContentBlock content = 6 [json_name = "content"];
+}
+
+// The encrypted summary that replaces history on compaction.
+message CompactionLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "compaction"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The compaction.
+  Compaction payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type compaction.
+message Compaction {
+  // "compaction".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // Passthrough metadata of the item.
+  google.protobuf.Struct internal_chat_message_metadata_passthrough = 3 [json_name = "internal_chat_message_metadata_passthrough"];
+  // The summary, encrypted.
+  string encrypted_content = 4 [json_name = "encrypted_content"];
+}
+
+// Tools made available to the model during the thread.
+message AdditionalToolsLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "additional_tools"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The tools.
+  AdditionalTools payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type additional_tools.
+message AdditionalTools {
+  // "additional_tools".
+  string type = 1 [json_name = "type"];
+  // The item id.
+  string id = 2 [json_name = "id"];
+  // The role the tools are given in.
+  string role = 3 [json_name = "role"];
+  // The tools.
+  google.protobuf.ListValue tools = 4 [json_name = "tools"];
+}
+
+// A change to the model's configuration during the thread.
+message ConfigurationUpdateLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "response_item"},
+      {key_path: "payload.type", value: "configuration_update"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "response_item".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The update.
+  ConfigurationUpdate payload = 4 [json_name = "payload"];
+  // Metadata of the history item.
+  google.protobuf.Struct metadata = 5 [json_name = "metadata"];
+}
+
+// The payload of a response_item line of type configuration_update.
+message ConfigurationUpdate {
+  // "configuration_update".
+  string type = 1 [json_name = "type"];
+  // The reasoning settings now in force.
+  google.protobuf.Struct reasoning = 2 [json_name = "reasoning"];
+}
+
+// A turn started.
+message TaskStartedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "task_started"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  TaskStarted payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type task_started.
+message TaskStarted {
+  // "task_started".
+  string type = 1 [json_name = "type"];
+  // The turn; one task_started per turn.
+  string turn_id = 2 [json_name = "turn_id"];
+  // The root thread's turn.
+  string root_turn_id = 3 [json_name = "root_turn_id"];
+  // When the turn started, in Unix seconds.
+  int64 started_at = 4 [json_name = "started_at"];
+  // The model's context window, in tokens.
+  int64 model_context_window = 5 [json_name = "model_context_window"];
+  // Collaboration mode of the turn.
+  string collaboration_mode_kind = 6 [json_name = "collaboration_mode_kind"];
+  // What the turn is attributed to.
+  google.protobuf.Struct turn_attribution = 7 [json_name = "turn_attribution"];
+}
+
+// A turn completed.
+message TaskCompleteLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "task_complete"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  TaskComplete payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type task_complete.
+message TaskComplete {
+  // "task_complete".
+  string type = 1 [json_name = "type"];
+  // The turn.
+  string turn_id = 2 [json_name = "turn_id"];
+  // The root thread's turn.
+  string root_turn_id = 3 [json_name = "root_turn_id"];
+  // When the turn started, in Unix seconds.
+  int64 started_at = 4 [json_name = "started_at"];
+  // When the turn completed, in Unix seconds.
+  int64 completed_at = 5 [json_name = "completed_at"];
+  // Duration of the turn, in milliseconds.
+  int64 duration_ms = 6 [json_name = "duration_ms"];
+  // Time to the first token, in milliseconds.
+  int64 time_to_first_token_ms = 7 [json_name = "time_to_first_token_ms"];
+  // The last message the agent gave.
+  string last_agent_message = 8 [json_name = "last_agent_message"];
+}
+
+// Running token totals of the thread.
+message TokenCountLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "token_count"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  TokenCount payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type token_count.
+message TokenCount {
+  // "token_count".
+  string type = 1 [json_name = "type"];
+  // The totals; null before the first response.
+  TokenCountInfo info = 2 [json_name = "info"];
+  // Rate limits in force.
+  google.protobuf.Struct rate_limits = 3 [json_name = "rate_limits"];
+}
+
+// Token totals of a token_count event.
+message TokenCountInfo {
+  // Usage of the current context window so far; reset when a new window
+  // starts.
+  TokenUsage total_token_usage = 1 [json_name = "total_token_usage"];
+  // Usage of the last response.
+  TokenUsage last_token_usage = 2 [json_name = "last_token_usage"];
+  // The model's context window, in tokens.
+  int64 model_context_window = 3 [json_name = "model_context_window"];
+  // Whether last_token_usage includes reasoning.
+  bool last_usage_includes_reasoning = 4 [json_name = "last_usage_includes_reasoning"];
+}
+
+// A turn ended before completing.
+message TurnAbortedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "turn_aborted"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  TurnAborted payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type turn_aborted.
+message TurnAborted {
+  // "turn_aborted".
+  string type = 1 [json_name = "type"];
+  // Why the turn ended; "interrupted" when the human interrupted it.
+  string reason = 2 [json_name = "reason"];
+  // The turn.
+  string turn_id = 3 [json_name = "turn_id"];
+  // The root thread's turn.
+  string root_turn_id = 4 [json_name = "root_turn_id"];
+  // When the turn started, in Unix seconds.
+  int64 started_at = 5 [json_name = "started_at"];
+  // When the turn ended, in Unix seconds.
+  int64 completed_at = 6 [json_name = "completed_at"];
+  // Duration of the turn, in milliseconds.
+  int64 duration_ms = 7 [json_name = "duration_ms"];
+}
+
+// A history item completed.
+message ItemCompletedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "item_completed"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ItemCompleted payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type item_completed.
+message ItemCompleted {
+  // "item_completed".
+  string type = 1 [json_name = "type"];
+  // The thread.
+  string thread_id = 2 [json_name = "thread_id"];
+  // The turn.
+  string turn_id = 3 [json_name = "turn_id"];
+  // The item, as the UI shows it.
+  google.protobuf.Struct item = 4 [json_name = "item"];
+  // When the item started, in Unix milliseconds.
+  int64 started_at_ms = 5 [json_name = "started_at_ms"];
+  // When the item completed, in Unix milliseconds.
+  int64 completed_at_ms = 6 [json_name = "completed_at_ms"];
+  // Tokens of the item's content.
+  int64 content_token_count = 7 [json_name = "content_token_count"];
+}
+
+// A raw model response completed.
+message RawResponseCompletedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "raw_response_completed"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  RawResponseCompleted payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type raw_response_completed.
+message RawResponseCompleted {
+  // "raw_response_completed".
+  string type = 1 [json_name = "type"];
+  // The response.
+  string response_id = 2 [json_name = "response_id"];
+  // Usage of the response.
+  TokenUsage token_usage = 3 [json_name = "token_usage"];
+  // Usage metadata of the response.
+  google.protobuf.Struct usage_metadata = 4 [json_name = "usage_metadata"];
+  // The approval guardian's view of the response.
+  google.protobuf.Struct guardian = 5 [json_name = "guardian"];
+}
+
+// Thread settings took effect.
+message ThreadSettingsAppliedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "thread_settings_applied"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ThreadSettingsApplied payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type thread_settings_applied.
+message ThreadSettingsApplied {
+  // "thread_settings_applied".
+  string type = 1 [json_name = "type"];
+  // The thread.
+  string thread_id = 2 [json_name = "thread_id"];
+  // The settings.
+  google.protobuf.Struct thread_settings = 3 [json_name = "thread_settings"];
+}
+
+// The thread's goal changed.
+message ThreadGoalUpdatedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "thread_goal_updated"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ThreadGoalUpdated payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type thread_goal_updated.
+message ThreadGoalUpdated {
+  // "thread_goal_updated".
+  string type = 1 [json_name = "type"];
+  // The thread.
+  string thread_id = 2 [json_name = "threadId"];
+  // The goal.
+  google.protobuf.Struct goal = 3 [json_name = "goal"];
+}
+
+// The thread was named.
+message ThreadNameUpdatedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "thread_name_updated"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ThreadNameUpdated payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type thread_name_updated.
+message ThreadNameUpdated {
+  // "thread_name_updated".
+  string type = 1 [json_name = "type"];
+  // The thread.
+  string thread_id = 2 [json_name = "thread_id"];
+  // The name.
+  string thread_name = 3 [json_name = "thread_name"];
+}
+
+// Turns were removed from the end of the thread.
+message ThreadRolledBackLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "thread_rolled_back"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ThreadRolledBack payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type thread_rolled_back.
+message ThreadRolledBack {
+  // "thread_rolled_back".
+  string type = 1 [json_name = "type"];
+  // Turns removed.
+  int64 num_turns = 2 [json_name = "num_turns"];
+}
+
+// The thread's history was compacted.
+message ContextCompactedLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "context_compacted"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ContextCompacted payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type context_compacted.
+message ContextCompacted {
+  // "context_compacted".
+  string type = 1 [json_name = "type"];
+}
+
+// The UI echo of an assistant message.
+message AgentMessageEventLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "agent_message"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  AgentMessageEvent payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type agent_message.
+message AgentMessageEvent {
+  // "agent_message".
+  string type = 1 [json_name = "type"];
+  // The message's text.
+  string message = 2 [json_name = "message"];
+  // Phase of the message, as on Message.
+  string phase = 3 [json_name = "phase"];
+}
+
+// The UI echo of a reasoning summary.
+message AgentReasoningLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "agent_reasoning"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  AgentReasoning payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type agent_reasoning.
+message AgentReasoning {
+  // "agent_reasoning".
+  string type = 1 [json_name = "type"];
+  // The summary's text.
+  string text = 2 [json_name = "text"];
+}
+
+// Activity of a subagent, reported to its parent.
+message SubAgentActivityLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "sub_agent_activity"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  SubAgentActivity payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type sub_agent_activity.
+message SubAgentActivity {
+  // "sub_agent_activity".
+  string type = 1 [json_name = "type"];
+  // Path of the subagent in the agent tree.
+  string agent_path = 2 [json_name = "agent_path"];
+  // The subagent's thread.
+  string agent_thread_id = 3 [json_name = "agent_thread_id"];
+  // The event's id.
+  string event_id = 4 [json_name = "event_id"];
+  // What the subagent did.
+  string kind = 5 [json_name = "kind"];
+  // When it happened, in Unix milliseconds.
+  int64 occurred_at_ms = 6 [json_name = "occurred_at_ms"];
+}
+
+// A command run by the exec tool ended.
+message ExecCommandEndLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "exec_command_end"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ExecCommandEnd payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type exec_command_end.
+message ExecCommandEnd {
+  // "exec_command_end".
+  string type = 1 [json_name = "type"];
+  // The call that ran the command.
+  string call_id = 2 [json_name = "call_id"];
+  // The process.
+  string process_id = 3 [json_name = "process_id"];
+  // The turn.
+  string turn_id = 4 [json_name = "turn_id"];
+  // The command's argument vector.
+  google.protobuf.ListValue command = 5 [json_name = "command"];
+  // Working directory of the command.
+  string cwd = 6 [json_name = "cwd"];
+  // The command as parsed into actions.
+  google.protobuf.ListValue parsed_cmd = 7 [json_name = "parsed_cmd"];
+  // What ran the command.
+  string source = 8 [json_name = "source"];
+  // Standard output.
+  string stdout = 9 [json_name = "stdout"];
+  // Standard error.
+  string stderr = 10 [json_name = "stderr"];
+  // Both streams, interleaved.
+  string aggregated_output = 11 [json_name = "aggregated_output"];
+  // The output as given to the model.
+  string formatted_output = 12 [json_name = "formatted_output"];
+  // Exit code.
+  int64 exit_code = 13 [json_name = "exit_code"];
+  // Duration, as seconds and nanoseconds.
+  google.protobuf.Struct duration = 14 [json_name = "duration"];
+  // Status, e.g. "completed".
+  string status = 15 [json_name = "status"];
+}
+
+// A web search ended.
+message WebSearchEndLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "web_search_end"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  WebSearchEnd payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type web_search_end.
+message WebSearchEnd {
+  // "web_search_end".
+  string type = 1 [json_name = "type"];
+  // The web_search_call item.
+  string call_id = 2 [json_name = "call_id"];
+  // The query.
+  string query = 3 [json_name = "query"];
+  // What the search did.
+  google.protobuf.Struct action = 4 [json_name = "action"];
+}
+
+// An MCP tool call ended.
+message McpToolCallEndLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "mcp_tool_call_end"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  McpToolCallEnd payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type mcp_tool_call_end.
+message McpToolCallEnd {
+  // "mcp_tool_call_end".
+  string type = 1 [json_name = "type"];
+  // The call.
+  string call_id = 2 [json_name = "call_id"];
+  // The server, tool and arguments called.
+  google.protobuf.Struct invocation = 3 [json_name = "invocation"];
+  // Duration, as seconds and nanoseconds.
+  google.protobuf.Struct duration = 4 [json_name = "duration"];
+  // The result.
+  google.protobuf.Struct result = 5 [json_name = "result"];
+}
+
+// The thread entered review mode.
+message EnteredReviewModeLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "entered_review_mode"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  EnteredReviewMode payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type entered_review_mode.
+message EnteredReviewMode {
+  // "entered_review_mode".
+  string type = 1 [json_name = "type"];
+  // What is reviewed.
+  google.protobuf.Struct target = 2 [json_name = "target"];
+  // The hint shown to the user.
+  string user_facing_hint = 3 [json_name = "user_facing_hint"];
+  // The turn.
+  string turn_id = 4 [json_name = "turn_id"];
+  // The item.
+  string item_id = 5 [json_name = "item_id"];
+}
+
+// The thread left review mode.
+message ExitedReviewModeLine {
+  option (ergaleia.logformat.v1.record) = {
+    discriminators: [
+      {key_path: "type", value: "event_msg"},
+      {key_path: "payload.type", value: "exited_review_mode"}
+    ]
+  };
+
+  // RFC 3339.
+  string timestamp = 1 [json_name = "timestamp"];
+  // "event_msg".
+  string type = 2 [json_name = "type"];
+  // Position of the line in the thread's history.
+  int64 ordinal = 3 [json_name = "ordinal"];
+  // The event.
+  ExitedReviewMode payload = 4 [json_name = "payload"];
+}
+
+// The payload of an event_msg line of type exited_review_mode.
+message ExitedReviewMode {
+  // "exited_review_mode".
+  string type = 1 [json_name = "type"];
+  // The turn.
+  string turn_id = 2 [json_name = "turn_id"];
+  // The item.
+  string item_id = 3 [json_name = "item_id"];
+  // The review's findings and verdict.
+  google.protobuf.Struct review_output = 4 [json_name = "review_output"];
+}

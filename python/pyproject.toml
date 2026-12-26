@@ -1,0 +1,30 @@
+[project]
+name = "ergaleia-proto"
+# A placeholder: the release sets the version computed for it before building.
+version = "0.0.0"
+description = "Generated Python code for the ergaleia schemas: the transcript contract, vendor log formats and the schema catalogue"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+# The generated modules refuse a protobuf runtime older than the release they
+# were generated for (buf.build/protocolbuffers/python:v33.1) or of another
+# major version.
+dependencies = ["protobuf>=6.33.1,<7"]
+
+[project.urls]
+Repository = "https://github.com/abrosimov/ergaleia-proto"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+# src/ is generated and ignored by git, so file selection must not follow
+# the repository's .gitignore.
+ignore-vcs = true
+exclude = ["__pycache__", "*.pyc"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/ergaleia"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ergaleia"]
