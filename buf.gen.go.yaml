@@ -11,3 +11,9 @@ plugins:
     out: .
     opt:
       - paths=source_relative
+# Go generated from the Antigravity revisions does not compile; the release
+# module embeds their descriptors instead.
+inputs:
+  - directory: proto
+    exclude_paths:
+      - proto/ergaleia/third_party/antigravity

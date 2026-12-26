@@ -1,12 +1,14 @@
 package main
 
 import (
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/abrosimov/ergaleia-proto/tools/schemacheck/internal/check"
 )
@@ -25,7 +27,13 @@ const usage = `usage:
                      --base-image <image.binpb> --base-catalogue <catalogue.txtpb>
                      --head-image <image.binpb> --head-catalogue <catalogue.txtpb>
                      (the image and catalogue flags are required when --last-tag is given)
+  schemacheck go-template --template <buf.gen.go.yaml> --version <vX.Y.Z> --out <dir>
+  schemacheck assemble-go --version <vX.Y.Z> --generated <dir> --image <image.binpb>
+                     --catalogue <catalogue.txtpb> --sources <release/go> --out <empty dir>
 `
+
+//go:embed go.mod
+var toolGoMod []byte
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -43,6 +51,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runFrozen(args[1:], stdout, stderr)
 	case "release-version":
 		return runReleaseVersion(args[1:], stdout, stderr)
+	case "go-template":
+		return runGoTemplate(args[1:], stdout, stderr)
+	case "assemble-go":
+		return runAssembleGo(args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return exitClean
@@ -190,6 +202,113 @@ func runReleaseVersion(args []string, stdout, stderr io.Writer) int {
 		return exitProblems
 	}
 	return exitClean
+}
+
+func runGoTemplate(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("go-template", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	templatePath := flags.String("template", "", "buf generation template for Go")
+	version := flags.String("version", "", "release version vX.Y.Z")
+	out := flags.String("out", "", "directory the release's generated Go is written to")
+	if code, ok := parseFlags(flags, args, "template", "version", "out"); !ok {
+		return code
+	}
+
+	data, err := os.ReadFile(*templatePath)
+	if err != nil {
+		return report(stdout, []check.Problem{{Where: *templatePath, What: readError(err)}})
+	}
+	template, problems := check.GoTemplate(check.File{Name: *templatePath, Data: data}, *version, *out)
+	if len(problems) > 0 {
+		return report(stdout, problems)
+	}
+	if _, err := stdout.Write(template); err != nil {
+		_, _ = fmt.Fprintf(stderr, "writing the template: %v\n", err)
+		return exitProblems
+	}
+	return exitClean
+}
+
+func runAssembleGo(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("assemble-go", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	version := flags.String("version", "", "release version vX.Y.Z")
+	generated := flags.String("generated", "", "directory buf generated the release's Go into")
+	imagePath := flags.String("image", "", "buf image of the whole proto root (binary FileDescriptorSet)")
+	cataloguePath := flags.String("catalogue", "", "catalogue textproto")
+	sources := flags.String("sources", "", "hand-written Go sources of the release module (release/go)")
+	out := flags.String("out", "", "empty or absent directory the release module is written to")
+	if code, ok := parseFlags(flags, args, "version", "generated", "image", "catalogue", "sources", "out"); !ok {
+		return code
+	}
+
+	var problems []check.Problem
+	read := func(name string) []byte {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			problems = append(problems, check.Problem{Where: name, What: readError(err)})
+		}
+		return data
+	}
+	imageData := read(*imagePath)
+	catalogueData := read(*cataloguePath)
+	for _, dir := range []string{*generated, *sources} {
+		if what := dirError(dir); what != "" {
+			problems = append(problems, check.Problem{Where: dir, What: what})
+		}
+	}
+	if what := emptyOutError(*out); what != "" {
+		problems = append(problems, check.Problem{Where: *out, What: what})
+	}
+	if len(problems) > 0 {
+		return report(stdout, problems)
+	}
+
+	files, problems := check.AssembleGoModule(check.GoModuleInputs{
+		Version:   *version,
+		Generated: check.Dir{Name: *generated, FS: os.DirFS(*generated)},
+		Sources:   check.Dir{Name: *sources, FS: os.DirFS(*sources)},
+		Image:     check.File{Name: *imagePath, Data: imageData},
+		Catalogue: check.File{Name: *cataloguePath, Data: catalogueData},
+		ToolGoMod: check.File{Name: "go.mod of schemacheck", Data: toolGoMod},
+	})
+	if len(problems) > 0 {
+		return report(stdout, problems)
+	}
+	if err := writeModule(*out, files); err != nil {
+		return report(stdout, []check.Problem{{Where: *out, What: err.Error()}})
+	}
+	return exitClean
+}
+
+func emptyOutError(name string) string {
+	entries, err := os.ReadDir(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return ""
+	case err != nil:
+		if what := dirError(name); what != "" {
+			return what
+		}
+		return readError(err)
+	case len(entries) > 0:
+		return "is not empty"
+	default:
+		return ""
+	}
+}
+
+func writeModule(dir string, files []check.File) error {
+	for _, f := range files {
+		target := filepath.Join(dir, filepath.FromSlash(f.Name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return fmt.Errorf("creating the directory of %s: %w", f.Name, err)
+		}
+		if err := os.WriteFile(target, f.Data, 0o644); err != nil {
+			return fmt.Errorf("writing %s: %w", f.Name, err)
+		}
+	}
+	return nil
 }
 
 func parseFlags(flags *flag.FlagSet, args []string, required ...string) (int, bool) {
