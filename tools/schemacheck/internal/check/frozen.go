@@ -75,6 +75,11 @@ func CheckFrozen(base, head Release, allowRemoval bool) []Problem {
 
 	dirs, dirProblems := frozenRevisions(base.Catalogue.Name, baseEntries)
 	problems = append(problems, dirProblems...)
+	released, err := releasedRevisionDirs(base.Root.FS)
+	if err != nil {
+		problems = append(problems, Problem{Where: path.Join(base.Root.Name, antigravityDir), What: err.Error()})
+	}
+	dirs = slices.Compact(slices.Sorted(slices.Values(append(dirs, released...))))
 	for _, dir := range dirs {
 		problems = append(problems, checkFrozenRevision(base.Root, head.Root, dir, allowRemoval)...)
 	}
@@ -138,6 +143,24 @@ func frozenRevisions(catalogue string, entries []Entry) ([]string, []Problem) {
 	}
 	slices.Sort(dirs)
 	return slices.Compact(dirs), problems
+}
+
+// releasedRevisionDirs freezes every revision directory of the base tree, catalogued or not.
+func releasedRevisionDirs(fsys fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(fsys, antigravityDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot read: %w", err)
+	}
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, path.Join(antigravityDir, e.Name()))
+		}
+	}
+	return dirs, nil
 }
 
 func checkFrozenRevision(base, head Dir, dir string, allowRemoval bool) []Problem {

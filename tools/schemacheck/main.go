@@ -24,12 +24,12 @@ const usage = `usage:
   schemacheck frozen --base <proto root of the last release> --base-catalogue <its catalogue.txtpb>
                      --head <proto root now> --head-catalogue <catalogue.txtpb> [--allow-removal]
   schemacheck release-version --version-major <VERSION_MAJOR> [--last-tag <vX.Y.Z>] [--breaking]
-                     --base-image <image.binpb> --base-catalogue <catalogue.txtpb>
+                     [--generation-changed] --base-image <image.binpb> --base-catalogue <catalogue.txtpb>
                      --head-image <image.binpb> --head-catalogue <catalogue.txtpb>
                      (the image and catalogue flags are required when --last-tag is given)
   schemacheck go-template --template <buf.gen.go.yaml> --version <vX.Y.Z> --out <dir>
   schemacheck assemble-go --version <vX.Y.Z> --generated <dir> --image <image.binpb>
-                     --catalogue <catalogue.txtpb> --sources <release/go> --out <empty dir>
+                     --catalogue <catalogue.txtpb> --sources <release/_go> --out <empty dir>
 `
 
 //go:embed go.mod
@@ -46,15 +46,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "catalogue":
-		return runCatalogue(args[1:], stdout, stderr)
+		return runCatalogue(args[1:], stderr)
 	case "frozen":
-		return runFrozen(args[1:], stdout, stderr)
+		return runFrozen(args[1:], stderr)
 	case "release-version":
 		return runReleaseVersion(args[1:], stdout, stderr)
 	case "go-template":
 		return runGoTemplate(args[1:], stdout, stderr)
 	case "assemble-go":
-		return runAssembleGo(args[1:], stdout, stderr)
+		return runAssembleGo(args[1:], stderr)
 	case "-h", "-help", "--help", "help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return exitClean
@@ -64,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func runCatalogue(args []string, stdout, stderr io.Writer) int {
+func runCatalogue(args []string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalogue", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	imagePath := flags.String("image", "", "buf image of the proto root (binary FileDescriptorSet)")
@@ -87,21 +87,21 @@ func runCatalogue(args []string, stdout, stderr io.Writer) int {
 		problems = append(problems, check.Problem{Where: *protoRoot, What: what})
 	}
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 
 	img, err := check.LoadImage(*imagePath, imageData)
 	if err != nil {
-		return report(stdout, []check.Problem{{Where: *imagePath, What: err.Error()}})
+		return report(stderr, []check.Problem{{Where: *imagePath, What: err.Error()}})
 	}
-	return report(stdout, check.CheckCatalogue(
+	return report(stderr, check.CheckCatalogue(
 		img,
 		check.File{Name: *cataloguePath, Data: catalogueData},
 		check.Dir{Name: *protoRoot, FS: os.DirFS(*protoRoot)},
 	))
 }
 
-func runFrozen(args []string, stdout, stderr io.Writer) int {
+func runFrozen(args []string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("frozen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	baseRoot := flags.String("base", "", "proto root of the last release; absent when nothing has been released")
@@ -114,7 +114,7 @@ func runFrozen(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if _, err := os.Stat(*baseRoot); errors.Is(err, fs.ErrNotExist) {
-		_, _ = fmt.Fprintf(stdout, "%s does not exist: no release to compare against\n", *baseRoot)
+		_, _ = fmt.Fprintf(stderr, "%s does not exist: no release to compare against\n", *baseRoot)
 		return exitClean
 	}
 
@@ -134,10 +134,10 @@ func runFrozen(args []string, stdout, stderr io.Writer) int {
 		problems = append(problems, check.Problem{Where: *headCatalogue, What: readError(err)})
 	}
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 
-	return report(stdout, check.CheckFrozen(
+	return report(stderr, check.CheckFrozen(
 		check.Release{
 			Root:      check.Dir{Name: *baseRoot, FS: os.DirFS(*baseRoot)},
 			Catalogue: check.File{Name: *baseCatalogue, Data: baseData},
@@ -156,6 +156,7 @@ func runReleaseVersion(args []string, stdout, stderr io.Writer) int {
 	lastTag := flags.String("last-tag", "", "tag of the last release; empty when nothing has been released")
 	versionMajor := flags.String("version-major", "", "the VERSION_MAJOR file")
 	breaking := flags.Bool("breaking", false, "buf breaking of HEAD against the last tag failed")
+	generationChanged := flags.Bool("generation-changed", false, "the generation inputs changed since the last tag")
 	baseImage := flags.String("base-image", "", "buf image of the last tag's proto root, with source info")
 	baseCatalogue := flags.String("base-catalogue", "", "catalogue textproto of the last tag")
 	headImage := flags.String("head-image", "", "buf image of HEAD's proto root, with source info")
@@ -190,12 +191,13 @@ func runReleaseVersion(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 
-	version, problems := check.NextVersion(*lastTag, versionMajorFile, *breaking, base, head)
+	signals := check.Signals{Breaking: *breaking, GenerationChanged: *generationChanged}
+	version, problems := check.NextVersion(*lastTag, versionMajorFile, signals, base, head)
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 	if _, err := fmt.Fprintln(stdout, version); err != nil {
 		_, _ = fmt.Fprintf(stderr, "writing the version: %v\n", err)
@@ -216,11 +218,11 @@ func runGoTemplate(args []string, stdout, stderr io.Writer) int {
 
 	data, err := os.ReadFile(*templatePath)
 	if err != nil {
-		return report(stdout, []check.Problem{{Where: *templatePath, What: readError(err)}})
+		return report(stderr, []check.Problem{{Where: *templatePath, What: readError(err)}})
 	}
 	template, problems := check.GoTemplate(check.File{Name: *templatePath, Data: data}, *version, *out)
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 	if _, err := stdout.Write(template); err != nil {
 		_, _ = fmt.Fprintf(stderr, "writing the template: %v\n", err)
@@ -229,14 +231,14 @@ func runGoTemplate(args []string, stdout, stderr io.Writer) int {
 	return exitClean
 }
 
-func runAssembleGo(args []string, stdout, stderr io.Writer) int {
+func runAssembleGo(args []string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("assemble-go", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	version := flags.String("version", "", "release version vX.Y.Z")
 	generated := flags.String("generated", "", "directory buf generated the release's Go into")
 	imagePath := flags.String("image", "", "buf image of the whole proto root (binary FileDescriptorSet)")
 	cataloguePath := flags.String("catalogue", "", "catalogue textproto")
-	sources := flags.String("sources", "", "hand-written Go sources of the release module (release/go)")
+	sources := flags.String("sources", "", "hand-written Go sources of the release module (release/_go)")
 	out := flags.String("out", "", "empty or absent directory the release module is written to")
 	if code, ok := parseFlags(flags, args, "version", "generated", "image", "catalogue", "sources", "out"); !ok {
 		return code
@@ -261,7 +263,7 @@ func runAssembleGo(args []string, stdout, stderr io.Writer) int {
 		problems = append(problems, check.Problem{Where: *out, What: what})
 	}
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 
 	files, problems := check.AssembleGoModule(check.GoModuleInputs{
@@ -273,10 +275,10 @@ func runAssembleGo(args []string, stdout, stderr io.Writer) int {
 		ToolGoMod: check.File{Name: "go.mod of schemacheck", Data: toolGoMod},
 	})
 	if len(problems) > 0 {
-		return report(stdout, problems)
+		return report(stderr, problems)
 	}
 	if err := writeModule(*out, files); err != nil {
-		return report(stdout, []check.Problem{{Where: *out, What: err.Error()}})
+		return report(stderr, []check.Problem{{Where: *out, What: err.Error()}})
 	}
 	return exitClean
 }
@@ -359,9 +361,9 @@ func dirError(name string) string {
 	return ""
 }
 
-func report(stdout io.Writer, problems []check.Problem) int {
+func report(stderr io.Writer, problems []check.Problem) int {
 	for _, p := range problems {
-		_, _ = fmt.Fprintln(stdout, p.String())
+		_, _ = fmt.Fprintln(stderr, p.String())
 	}
 	if len(problems) > 0 {
 		return exitProblems

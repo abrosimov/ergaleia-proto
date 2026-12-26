@@ -32,6 +32,11 @@ type Snapshot struct {
 	Catalogue File
 }
 
+type Signals struct {
+	Breaking          bool
+	GenerationChanged bool
+}
+
 type change int
 
 const (
@@ -69,7 +74,7 @@ func ParseVersionMajor(data []byte) (int, error) {
 }
 
 // NextVersion reads base and head only when there is a last tag and VERSION_MAJOR equals its major.
-func NextVersion(lastTag string, versionMajor File, breaking bool, base, head Snapshot) (string, []Problem) {
+func NextVersion(lastTag string, versionMajor File, signals Signals, base, head Snapshot) (string, []Problem) {
 	major, err := ParseVersionMajor(versionMajor.Data)
 	if err != nil {
 		return "", []Problem{{Where: versionMajor.Name, What: err.Error()}}
@@ -93,7 +98,7 @@ func NextVersion(lastTag string, versionMajor File, breaking bool, base, head Sn
 			Where: versionMajor.Name,
 			What:  fmt.Sprintf("holds %d, below the major version %d of the last tag %s", major, last.Major, lastTag),
 		}}
-	case breaking:
+	case signals.Breaking:
 		return "", []Problem{{
 			Where: versionMajor.Name,
 			What:  fmt.Sprintf("buf breaking reports a breaking change since %s; a breaking change needs VERSION_MAJOR raised", lastTag),
@@ -103,6 +108,9 @@ func NextVersion(lastTag string, versionMajor File, breaking bool, base, head Sn
 	c, problems := classifyChange(base, head)
 	if len(problems) > 0 {
 		return "", problems
+	}
+	if c == changeNone && signals.GenerationChanged {
+		c = changePatch
 	}
 	switch c {
 	case changeMinor:
