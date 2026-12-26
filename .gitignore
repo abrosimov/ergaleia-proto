@@ -1,5 +1,6 @@
 # Local tool state
 .hermetic/
+.task/
 
 # Claude Code: personal instructions and settings, worktrees, local agent memory
 CLAUDE.local.md

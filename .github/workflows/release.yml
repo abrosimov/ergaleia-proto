@@ -1,0 +1,111 @@
+name: release
+
+# Every push to master releases what changed since the last tag: the Go
+# module as a tag on a commit outside master, then the Python package on
+# PyPI. The version is computed from the change; none means no release.
+on:
+  push:
+    branches: [master]
+  # A retry: a commit whose tag is already out publishes only to PyPI.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled. A pending run replaced by a newer
+# push loses nothing: the newer run releases both commits' changes.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: version
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tagged: ${{ steps.version.outputs.tagged }}
+    steps:
+      # The full history and every tag: the version is computed against the
+      # last release, which sits on a commit outside master.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No cache: nothing a pull request saved reaches a release.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/schemacheck/go.mod
+          cache: false
+
+      - name: Set up Task
+        uses: abrosimov/.github/.github/actions/setup-task@e36e256f06b78fa6c96fe6ab0dd3e58a2c120462 # master
+
+      - name: Compute the version
+        id: version
+        run: task release:version
+
+  go:
+    name: go
+    needs: version
+    if: needs.version.outputs.version != 'none' && needs.version.outputs.tagged != 'true'
+    permissions:
+      contents: write # push the release tag
+    uses: abrosimov/.github/.github/workflows/release-proto-go.yml@release_workflows
+    with:
+      version: ${{ needs.version.outputs.version }}
+      go-version-file: tools/schemacheck/go.mod
+      assemble: release:go:assemble
+      runs-on: ubuntu-26.04
+
+  python:
+    name: python
+    needs: version
+    if: needs.version.outputs.version != 'none'
+    permissions:
+      contents: read
+    uses: abrosimov/.github/.github/workflows/release-python.yml@release_workflows
+    with:
+      version: ${{ needs.version.outputs.version }}
+      working-directory: python
+      generate: python:generate
+      go-version-file: tools/schemacheck/go.mod
+      import-check: |
+        ergaleia.transcript.v1.transcript_pb2
+        ergaleia.third_party.antigravity.v1_6_4.third_party.gemini_coder.proto.trajectory_pb2
+      runs-on: ubuntu-26.04
+
+  # Top-level, as PyPI trusted publishing requires. It runs after the tag is
+  # out, or with go skipped only because an earlier run pushed the tag;
+  # skip-existing makes the retry of a half-finished upload succeed.
+  publish:
+    name: publish
+    needs: [version, go, python]
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.version != 'none' &&
+          needs.python.result == 'success' &&
+          (needs.go.result == 'success' ||
+           (needs.go.result == 'skipped' && needs.version.outputs.tagged == 'true')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ergaleia-proto/
+    permissions:
+      id-token: write # PyPI trusted publishing
+    steps:
+      - name: Download the distribution
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.python.outputs.artifact-name }}
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
