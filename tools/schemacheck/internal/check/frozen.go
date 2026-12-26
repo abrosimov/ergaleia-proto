@@ -14,18 +14,18 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
-// keyFieldsCatalogue describes only the catalogue fields the frozen check reads, because that
+// frozenFieldsCatalogue describes only the catalogue fields the frozen check reads, because that
 // check receives no image; a release's catalogue may carry fields this subset lacks.
-var keyFieldsCatalogue = mustKeyFieldsCatalogue()
+var frozenFieldsCatalogue = mustFrozenFieldsCatalogue()
 
-func mustKeyFieldsCatalogue() protoreflect.MessageDescriptor {
+func mustFrozenFieldsCatalogue() protoreflect.MessageDescriptor {
 	str := descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum()
 	optional := descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum()
 	field := func(name string, number int32) *descriptorpb.FieldDescriptorProto {
 		return &descriptorpb.FieldDescriptorProto{Name: proto.String(name), Number: proto.Int32(number), Label: optional, Type: str}
 	}
 	file := &descriptorpb.FileDescriptorProto{
-		Name:    proto.String("schemacheck/catalogue_key_fields.proto"),
+		Name:    proto.String("schemacheck/catalogue_frozen_fields.proto"),
 		Package: proto.String(string(catalogueMessage.Parent())),
 		Syntax:  proto.String("proto3"),
 		MessageType: []*descriptorpb.DescriptorProto{
@@ -45,29 +45,32 @@ func mustKeyFieldsCatalogue() protoreflect.MessageDescriptor {
 					field("vendor", 1),
 					field("app_version", 2),
 					field("schema_revision", 3),
+					field("step_message", 4),
+					field("metadata_message", 5),
+					field("source_sha256", 6),
 				},
 			},
 		},
 	}
 	fd, err := protodesc.NewFile(file, nil)
 	if err != nil {
-		panic(fmt.Sprintf("building the catalogue key-field descriptor: %v", err))
+		panic(fmt.Sprintf("building the catalogue frozen-field descriptor: %v", err))
 	}
 	return fd.Messages().ByName(catalogueMessage.Name())
 }
 
 func CheckFrozen(base, head Release, allowRemoval bool) []Problem {
-	baseEntries, err := parseEntries(keyFieldsCatalogue, base.Catalogue.Data, true)
+	baseEntries, err := parseEntries(frozenFieldsCatalogue, base.Catalogue.Data, true)
 	if err != nil {
 		return []Problem{{Where: base.Catalogue.Name, What: "does not parse as " + string(catalogueMessage) + ": " + err.Error()}}
 	}
 
 	var problems []Problem
-	headEntries, err := parseEntries(keyFieldsCatalogue, head.Catalogue.Data, true)
+	headEntries, err := parseEntries(frozenFieldsCatalogue, head.Catalogue.Data, true)
 	if err != nil {
 		problems = append(problems, Problem{Where: head.Catalogue.Name, What: "does not parse as " + string(catalogueMessage) + ": " + err.Error()})
-	} else if !allowRemoval {
-		problems = append(problems, removedEntries(base.Catalogue.Name, baseEntries, head.Catalogue.Name, headEntries)...)
+	} else {
+		problems = append(problems, releasedEntries(base.Catalogue.Name, baseEntries, head.Catalogue.Name, headEntries, allowRemoval)...)
 	}
 
 	dirs, dirProblems := frozenRevisions(base.Catalogue.Name, baseEntries)
@@ -78,18 +81,42 @@ func CheckFrozen(base, head Release, allowRemoval bool) []Problem {
 	return problems
 }
 
-func removedEntries(baseName string, base []Entry, headName string, head []Entry) []Problem {
-	kept := make(map[entryKey]bool, len(head))
+func releasedEntries(baseName string, base []Entry, headName string, head []Entry, allowRemoval bool) []Problem {
+	kept := make(map[entryKey]Entry, len(head))
 	for _, e := range head {
-		kept[e.key()] = true
+		if _, seen := kept[e.key()]; !seen {
+			kept[e.key()] = e
+		}
 	}
 	var problems []Problem
-	for i, e := range base {
-		if !kept[e.key()] {
-			problems = append(problems, Problem{
-				Where: entryWhere(baseName, i, e),
-				What:  fmt.Sprintf("released entry is missing from %s; removal needs a major release (--allow-removal)", headName),
-			})
+	for i, released := range base {
+		where := entryWhere(baseName, i, released)
+		now, ok := kept[released.key()]
+		if !ok {
+			if !allowRemoval {
+				problems = append(problems, Problem{
+					Where: where,
+					What:  fmt.Sprintf("released entry is missing from %s; removal needs a major release (--allow-removal)", headName),
+				})
+			}
+			continue
+		}
+		for _, f := range []struct {
+			name     string
+			released string
+			now      string
+		}{
+			{"schema_revision", released.SchemaRevision, now.SchemaRevision},
+			{"step_message", released.StepMessage, now.StepMessage},
+			{"metadata_message", released.MetadataMessage, now.MetadataMessage},
+			{"source_sha256", released.SourceSHA256, now.SourceSHA256},
+		} {
+			if f.released != f.now {
+				problems = append(problems, Problem{
+					Where: where,
+					What:  fmt.Sprintf("%s of a released entry changed from %q to %q in %s", f.name, f.released, f.now, headName),
+				})
+			}
 		}
 	}
 	return problems

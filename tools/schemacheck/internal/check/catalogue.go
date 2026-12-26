@@ -186,9 +186,17 @@ func catalogueDescriptor(img Image) (protoreflect.MessageDescriptor, error) {
 	return md, nil
 }
 
-func parseEntries(md protoreflect.MessageDescriptor, data []byte, discardUnknown bool) ([]Entry, error) {
+func parseCatalogue(md protoreflect.MessageDescriptor, data []byte, discardUnknown bool) (*dynamicpb.Message, error) {
 	msg := dynamicpb.NewMessage(md)
 	if err := (prototext.UnmarshalOptions{DiscardUnknown: discardUnknown}).Unmarshal(data, msg); err != nil {
+		return nil, err
+	}
+	return msg, nil
+}
+
+func parseEntries(md protoreflect.MessageDescriptor, data []byte, discardUnknown bool) ([]Entry, error) {
+	msg, err := parseCatalogue(md, data, discardUnknown)
+	if err != nil {
 		return nil, err
 	}
 	list := msg.Get(md.Fields().ByName(entriesField)).List()
