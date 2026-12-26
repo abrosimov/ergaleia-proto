@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"golang.org/x/mod/modfile"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
@@ -164,7 +167,7 @@ func TestRunDispatch(t *testing.T) {
 		})
 	}
 
-	for _, sub := range []string{"catalogue", "frozen", "release-version"} {
+	for _, sub := range []string{"catalogue", "frozen", "release-version", "go-template", "assemble-go"} {
 		t.Run(sub+" -h", func(t *testing.T) {
 			requireCode(t, execute(sub, "-h"), 0)
 		})
@@ -207,6 +210,22 @@ func TestRunRequiredFlags(t *testing.T) {
 			"release-version with a tag names only what is missing",
 			[]string{"release-version", "--version-major", "V", "--last-tag", "v0.1.0", "--base-image", "a", "--head-image", "b"},
 			[]string{"--base-catalogue is required", "--head-catalogue is required"}, []string{"--base-image is required", "--head-image is required"},
+		},
+		{"go-template names all three", []string{"go-template"}, []string{"--template is required", "--version is required", "--out is required"}, nil},
+		{
+			"go-template names only the missing one",
+			[]string{"go-template", "--template", "t", "--out", "o"},
+			[]string{"--version is required"}, []string{"--template is required", "--out is required"},
+		},
+		{
+			"assemble-go names all six",
+			[]string{"assemble-go"},
+			[]string{"--version is required", "--generated is required", "--image is required", "--catalogue is required", "--sources is required", "--out is required"}, nil,
+		},
+		{
+			"assemble-go names only the missing ones",
+			[]string{"assemble-go", "--version", "v0.1.0", "--generated", "g", "--image", "i", "--catalogue", "c"},
+			[]string{"--sources is required", "--out is required"}, []string{"--version is required", "--generated is required", "--image is required", "--catalogue is required"},
 		},
 	}
 	for _, tt := range tests {
@@ -591,6 +610,430 @@ func TestRunReleaseVersion(t *testing.T) {
 		}
 		if !strings.Contains(stderr.String(), "writing the version: disk full") {
 			t.Errorf("stderr = %q", stderr.String())
+		}
+	})
+}
+
+const (
+	repositoryTemplatePath = "../../buf.gen.go.yaml"
+	moduleBase             = "github.com/abrosimov/ergaleia-proto"
+	excludedPath           = "proto/ergaleia/third_party/antigravity"
+)
+
+func TestRunGoTemplate(t *testing.T) {
+	t.Run("the repository template at v0.4.0 is written to stdout", func(t *testing.T) {
+		got := execute("go-template", "--template", repositoryTemplatePath, "--version", "v0.4.0", "--out", "X")
+
+		requireCode(t, got, 0)
+		if got.stderr != "" {
+			t.Errorf("stderr = %q, want empty", got.stderr)
+		}
+		for _, want := range []string{"    out: X\n", "value: " + moduleBase + "\n"} {
+			if !strings.Contains(got.stdout, want) {
+				t.Errorf("stdout lacks %q:\n%s", want, got.stdout)
+			}
+		}
+		if n := strings.Count(got.stdout, excludedPath); n != 1 {
+			t.Errorf("stdout names %s %d times, want once:\n%s", excludedPath, n, got.stdout)
+		}
+		if !strings.HasPrefix(got.stdout, "version: v2\n") {
+			t.Errorf("stdout does not start with the template: %q", got.stdout)
+		}
+	})
+
+	t.Run("a major of 3 suffixes the prefix", func(t *testing.T) {
+		got := execute("go-template", "--template", repositoryTemplatePath, "--version", "v3.1.0", "--out", "X")
+
+		requireCode(t, got, 0)
+		if !strings.Contains(got.stdout, "value: "+moduleBase+"/v3\n") {
+			t.Errorf("stdout lacks the /v3 prefix:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("an unreadable template", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "buf.gen.go.yaml")
+
+		got := execute("go-template", "--template", missing, "--version", "v0.4.0", "--out", "X")
+
+		requireCode(t, got, 1)
+		if want := missing + ": cannot read: no such file or directory\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+	})
+
+	t.Run("a refused template is named", func(t *testing.T) {
+		template := writeFile(t, t.TempDir(), "buf.gen.go.yaml", []byte("version: v1\n"))
+
+		got := execute("go-template", "--template", template, "--version", "v0.4.0", "--out", "X")
+
+		requireCode(t, got, 1)
+		if want := template + ": is not a buf generation template of version v2\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+	})
+
+	t.Run("a version that is not a tag writes no template", func(t *testing.T) {
+		got := execute("go-template", "--template", repositoryTemplatePath, "--version", "0.4.0", "--out", "X")
+
+		requireCode(t, got, 1)
+		if !strings.HasPrefix(got.stdout, "version: ") || strings.Contains(got.stdout, "plugins:") || strings.Count(got.stdout, "\n") != 1 {
+			t.Errorf("stdout = %q, want one problem line naming the version", got.stdout)
+		}
+	})
+
+	t.Run("a failure to write the template", func(t *testing.T) {
+		var stderr bytes.Buffer
+
+		code := run([]string{"go-template", "--template", repositoryTemplatePath, "--version", "v0.4.0", "--out", "X"}, failingWriter{}, &stderr)
+
+		if code != 1 {
+			t.Errorf("exit code = %d, want 1", code)
+		}
+		if !strings.Contains(stderr.String(), "writing the template: disk full") {
+			t.Errorf("stderr = %q", stderr.String())
+		}
+	})
+}
+
+type assembleFixture struct {
+	generated, image, catalogue, sources, out string
+}
+
+func newAssembleFixture(t *testing.T) assembleFixture {
+	t.Helper()
+	dir := t.TempDir()
+	return assembleFixture{
+		generated: writeTree(t, filepath.Join(dir, "generated"), map[string]string{
+			"ergaleia/x/v1/x.pb.go": "package xv1\n",
+		}),
+		sources: writeTree(t, filepath.Join(dir, "sources"), map[string]string{
+			"ergaleia/schemacatalogue/v1/load.go":           "package schemacataloguev1\n",
+			"ergaleia/third_party/antigravity/revisions.go": "package antigravity\n",
+		}),
+		image:     writeFile(t, dir, "head.binpb", imageBytes(t, catalogueProto(), vendorProto())),
+		catalogue: writeFile(t, dir, "catalogue.txtpb", []byte(validCatalogue)),
+		out:       filepath.Join(dir, "module"),
+	}
+}
+
+func (f assembleFixture) args(extra ...string) []string {
+	args := []string{
+		"assemble-go", "--version", "v0.4.0", "--generated", f.generated, "--image", f.image,
+		"--catalogue", f.catalogue, "--sources", f.sources, "--out", f.out,
+	}
+	return append(args, extra...)
+}
+
+func readTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files[filepath.ToSlash(rel)] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("reading %s: %v", root, err)
+	}
+	return files
+}
+
+func requireNothingWritten(t *testing.T, out string) {
+	t.Helper()
+	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s exists after a failed run (stat error: %v), want nothing written", out, err)
+	}
+}
+
+func TestRunAssembleGo(t *testing.T) {
+	t.Run("an absent out is created with the module", func(t *testing.T) {
+		f := newAssembleFixture(t)
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 0)
+		if got.stdout != "" || got.stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want both empty", got.stdout, got.stderr)
+		}
+		tree := readTree(t, f.out)
+		var names []string
+		for name := range tree {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		wantNames := []string{
+			"ergaleia/schemacatalogue/v1/catalogue.txtpb",
+			"ergaleia/schemacatalogue/v1/load.go",
+			"ergaleia/third_party/antigravity/revisions.go",
+			"ergaleia/third_party/antigravity/revisions/v1_6_4.binpb",
+			"ergaleia/x/v1/x.pb.go",
+			"go.mod",
+		}
+		if !slices.Equal(names, wantNames) {
+			t.Fatalf("module files = %v, want %v", names, wantNames)
+		}
+		if tree["ergaleia/schemacatalogue/v1/catalogue.txtpb"] != validCatalogue {
+			t.Errorf("catalogue.txtpb = %q, want the catalogue as given", tree["ergaleia/schemacatalogue/v1/catalogue.txtpb"])
+		}
+		if tree["ergaleia/x/v1/x.pb.go"] != "package xv1\n" || tree["ergaleia/third_party/antigravity/revisions.go"] != "package antigravity\n" {
+			t.Errorf("generated or hand-written files were altered: %q", tree)
+		}
+		var set descriptorpb.FileDescriptorSet
+		if err := proto.Unmarshal([]byte(tree["ergaleia/third_party/antigravity/revisions/v1_6_4.binpb"]), &set); err != nil {
+			t.Fatalf("the revision is not a FileDescriptorSet: %v", err)
+		}
+		if len(set.GetFile()) != 1 || set.GetFile()[0].GetName() != revisionDir+"/step.proto" {
+			t.Errorf("revision holds %v, want only %s/step.proto", set.GetFile(), revisionDir)
+		}
+	})
+
+	t.Run("go.mod is derived from schemacheck's own go.mod", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		requireCode(t, execute(f.args()...), 0)
+		toolData, err := os.ReadFile("go.mod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool, err := modfile.Parse("go.mod", toolData, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := modfile.Parse("go.mod", []byte(readTree(t, f.out)["go.mod"]), nil)
+		if err != nil {
+			t.Fatalf("the release go.mod does not parse: %v", err)
+		}
+
+		if release.Module.Mod.Path != moduleBase {
+			t.Errorf("module = %q, want %q", release.Module.Mod.Path, moduleBase)
+		}
+		if release.Go == nil || release.Go.Version != tool.Go.Version {
+			t.Errorf("go directive = %v, want %s", release.Go, tool.Go.Version)
+		}
+		var protobuf string
+		for _, r := range tool.Require {
+			if r.Mod.Path == "google.golang.org/protobuf" {
+				protobuf = r.Mod.Version
+			}
+		}
+		if len(release.Require) != 1 || release.Require[0].Mod.Path != "google.golang.org/protobuf" || release.Require[0].Mod.Version != protobuf || protobuf == "" {
+			t.Errorf("require = %+v, want only protobuf %q", release.Require, protobuf)
+		}
+	})
+
+	t.Run("a major of 2 gives the /v2 module path", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		args := f.args()
+		args[2] = "v2.0.0"
+
+		requireCode(t, execute(args...), 0)
+
+		release, err := modfile.Parse("go.mod", []byte(readTree(t, f.out)["go.mod"]), nil)
+		if err != nil || release.Module.Mod.Path != moduleBase+"/v2" {
+			t.Errorf("module = %v (err %v), want %s/v2", release.Module, err, moduleBase)
+		}
+	})
+
+	t.Run("an existing empty out is filled", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		if err := os.Mkdir(f.out, 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		requireCode(t, execute(f.args()...), 0)
+
+		if _, ok := readTree(t, f.out)["go.mod"]; !ok {
+			t.Errorf("go.mod was not written into the existing directory")
+		}
+	})
+
+	t.Run("an out whose parents are absent is created", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		f.out = filepath.Join(f.out, "a", "b", "c")
+
+		requireCode(t, execute(f.args()...), 0)
+
+		if _, ok := readTree(t, f.out)["go.mod"]; !ok {
+			t.Errorf("go.mod was not written")
+		}
+	})
+
+	t.Run("two runs write the same module", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		first := f
+		second := f
+		first.out += "-1"
+		second.out += "-2"
+		requireCode(t, execute(first.args()...), 0)
+		requireCode(t, execute(second.args()...), 0)
+
+		a, b := readTree(t, first.out), readTree(t, second.out)
+
+		if len(a) != len(b) {
+			t.Fatalf("%d files then %d", len(a), len(b))
+		}
+		for name, data := range a {
+			if b[name] != data {
+				t.Errorf("%s differs between runs", name)
+			}
+		}
+	})
+
+	t.Run("a non-empty out is refused and left as it was", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		writeFile(t, f.out, "keep.txt", []byte("mine"))
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := f.out + ": is not empty\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+		if tree := readTree(t, f.out); len(tree) != 1 || tree["keep.txt"] != "mine" {
+			t.Errorf("out now holds %q, want only keep.txt untouched", tree)
+		}
+	})
+
+	t.Run("an out that holds only an empty directory is refused", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		if err := os.MkdirAll(filepath.Join(f.out, "sub"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := f.out + ": is not empty\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+	})
+
+	t.Run("an out that is a file", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		f.out = writeFile(t, t.TempDir(), "out", []byte("x"))
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := f.out + ": is not a directory\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+		if data, err := os.ReadFile(f.out); err != nil || string(data) != "x" {
+			t.Errorf("the file was changed: %q (%v)", data, err)
+		}
+	})
+
+	t.Run("an out below a file cannot be read", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		file := writeFile(t, t.TempDir(), "file", []byte("x"))
+		f.out = filepath.Join(file, "module")
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := f.out + ": cannot read: not a directory\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+	})
+
+	t.Run("every unusable input is reported, in the order of the flags, and nothing is written", func(t *testing.T) {
+		dir := t.TempDir()
+		file := writeFile(t, dir, "file", []byte("x"))
+		out := writeFile(t, filepath.Join(dir, "out"), "keep", []byte("x"))
+		missing := func(name string) string { return filepath.Join(dir, name) }
+
+		got := execute(
+			"assemble-go", "--version", "v0.4.0", "--generated", missing("generated"), "--image", missing("head.binpb"),
+			"--catalogue", missing("catalogue.txtpb"), "--sources", file, "--out", filepath.Dir(out),
+		)
+
+		requireCode(t, got, 1)
+		want := missing("head.binpb") + ": cannot read: no such file or directory\n" +
+			missing("catalogue.txtpb") + ": cannot read: no such file or directory\n" +
+			missing("generated") + ": cannot read: no such file or directory\n" +
+			file + ": is not a directory\n" +
+			filepath.Dir(out) + ": is not empty\n"
+		if got.stdout != want {
+			t.Errorf("stdout =\n%s\nwant\n%s", got.stdout, want)
+		}
+	})
+
+	t.Run("a version that is not a tag writes nothing", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		args := f.args()
+		args[2] = "0.4.0"
+
+		got := execute(args...)
+
+		requireCode(t, got, 1)
+		if !strings.HasPrefix(got.stdout, "version: ") || strings.Count(got.stdout, "\n") != 1 {
+			t.Errorf("stdout = %q, want one problem line naming the version", got.stdout)
+		}
+		requireNothingWritten(t, f.out)
+	})
+
+	t.Run("generated Go for an Antigravity revision writes nothing", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		writeFile(t, f.generated, revisionDir+"/step.pb.go", []byte("package step\n"))
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := f.generated + "/" + revisionDir + "/step.pb.go: generated Go for an Antigravity revision"; !strings.Contains(got.stdout, want) {
+			t.Errorf("stdout = %q, want it to contain %q", got.stdout, want)
+		}
+		requireNothingWritten(t, f.out)
+	})
+
+	t.Run("a catalogue that does not parse writes nothing", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		writeFile(t, filepath.Dir(f.catalogue), "catalogue.txtpb", []byte("bogus: 1\n"))
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := f.catalogue + ": does not parse as ergaleia.schemacatalogue.v1.Catalogue"; !strings.Contains(got.stdout, want) {
+			t.Errorf("stdout = %q, want it to contain %q", got.stdout, want)
+		}
+		requireNothingWritten(t, f.out)
+	})
+
+	t.Run("a file that is also a directory of the module is refused and writes nothing", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		writeFile(t, f.generated, "x", []byte("a file"))
+		writeFile(t, f.sources, "x/y", []byte("below it"))
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if want := "x/y: written by " + f.sources + ", lies below the file x written by " + f.generated + "\n"; got.stdout != want {
+			t.Errorf("stdout = %q, want %q", got.stdout, want)
+		}
+		requireNothingWritten(t, f.out)
+	})
+
+	t.Run("the same conflict leaves an existing empty out empty", func(t *testing.T) {
+		f := newAssembleFixture(t)
+		writeFile(t, f.generated, "x", []byte("a file"))
+		writeFile(t, f.sources, "x/y", []byte("below it"))
+		if err := os.Mkdir(f.out, 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		if !strings.Contains(got.stdout, "x/y: written by") || !strings.Contains(got.stdout, "lies below the file x") {
+			t.Errorf("stdout = %q, want the nesting problem", got.stdout)
+		}
+		if entries, err := os.ReadDir(f.out); err != nil || len(entries) != 0 {
+			t.Errorf("out holds %v (%v), want it still empty", entries, err)
 		}
 	})
 }
