@@ -38,7 +38,7 @@ jobs:
     name: gitleaks
     permissions:
       contents: read
-    uses: abrosimov/.github/.github/workflows/gitleaks.yml@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
+    uses: abrosimov/.github/.github/workflows/gitleaks.yml@279685c6244a54b91e0886587ea305fb62fd1135 # master
 
   # buf lint, buf breaking against the last tag, the schemacheck tests and
   # the catalogue and frozen checks.
@@ -64,7 +64,7 @@ jobs:
             Taskfile.yml
 
       - name: Set up Task
-        uses: abrosimov/.github/.github/actions/setup-task@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
+        uses: abrosimov/.github/.github/actions/setup-task@279685c6244a54b91e0886587ea305fb62fd1135 # master
 
       - name: Check
         run: task check
@@ -94,7 +94,7 @@ jobs:
             Taskfile.yml
 
       - name: Set up Task
-        uses: abrosimov/.github/.github/actions/setup-task@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
+        uses: abrosimov/.github/.github/actions/setup-task@279685c6244a54b91e0886587ea305fb62fd1135 # master
 
       - name: Compute the version
         id: version
@@ -124,7 +124,7 @@ jobs:
             Taskfile.yml
 
       - name: Set up Task
-        uses: abrosimov/.github/.github/actions/setup-task@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
+        uses: abrosimov/.github/.github/actions/setup-task@279685c6244a54b91e0886587ea305fb62fd1135 # master
 
       - name: Assemble and verify the Go module
         env:
@@ -137,7 +137,7 @@ jobs:
     needs: version
     permissions:
       contents: read
-    uses: abrosimov/.github/.github/workflows/release-python.yml@8e149e85cfa8ee7190fc73b3c153d948d2e9b3ab # master
+    uses: abrosimov/.github/.github/workflows/release-python.yml@279685c6244a54b91e0886587ea305fb62fd1135 # master
     with:
       version: ${{ needs.version.outputs.build-version }}
       working-directory: python
