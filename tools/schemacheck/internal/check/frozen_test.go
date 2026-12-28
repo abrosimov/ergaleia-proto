@@ -593,7 +593,7 @@ func TestCheckFrozenUnreadableTree(t *testing.T) {
 
 	t.Run("the base tree", func(t *testing.T) {
 		requireProblems(t, check.CheckFrozen(denied, headRelease(cat, releasedFiles()), true),
-			"denied/ergaleia/third_party/antigravity: cannot read: permission denied",
+			"denied/ergaleia/third_party: cannot read: permission denied",
 			"denied/"+revisionDir+": permission denied",
 		)
 	})
@@ -604,6 +604,86 @@ func TestCheckFrozenUnreadableTree(t *testing.T) {
 		if got := problems[0].What; got == "" || got == "released revision directory was removed; removal needs a major release (--allow-removal)" {
 			t.Errorf("What = %q, want the read error, not the removal message", got)
 		}
+	})
+}
+
+func TestCheckFrozenUncataloguedVendors(t *testing.T) {
+	const claudeFile = laterDir + "/session_log.proto"
+	cat := catalogueText(validEntry())
+	files := edited(releasedFiles(), func(m map[string]string) { m[claudeFile] = "x" })
+
+	t.Run("a revision of a vendor the catalogue does not name is frozen", func(t *testing.T) {
+		head := edited(files, func(m map[string]string) { m[claudeFile] = "changed" })
+
+		problems := check.CheckFrozen(baseRelease(cat, files), headRelease(cat, head), false)
+
+		requireOneProblem(t, problems, "head/"+claudeFile, "file of released revision "+laterDir+" was changed")
+	})
+
+	t.Run("a file added to such a revision is a problem", func(t *testing.T) {
+		head := edited(files, func(m map[string]string) { m[laterDir+"/extra.proto"] = "x" })
+
+		problems := check.CheckFrozen(baseRelease(cat, files), headRelease(cat, head), true)
+
+		requireOneProblem(t, problems, "head/"+laterDir+"/extra.proto", "file added to released revision "+laterDir)
+	})
+
+	t.Run("removing such a revision needs allow-removal", func(t *testing.T) {
+		head := releasedFiles()
+
+		without := check.CheckFrozen(baseRelease(cat, files), headRelease(cat, head), false)
+		with := check.CheckFrozen(baseRelease(cat, files), headRelease(cat, head), true)
+
+		requireOneProblem(t, without, "head/"+laterDir, "released revision directory was removed; removal needs a major release (--allow-removal)")
+		requireNoProblems(t, with)
+	})
+
+	t.Run("an unchanged revision is clean", func(t *testing.T) {
+		requireNoProblems(t, check.CheckFrozen(baseRelease(cat, files), headRelease(cat, files), false))
+	})
+
+	t.Run("files directly under the vendor root or a vendor directory are not revisions", func(t *testing.T) {
+		stray := edited(releasedFiles(), func(m map[string]string) {
+			m["ergaleia/third_party/README.md"] = "a"
+			m["ergaleia/third_party/antigravity/NOTES.txt"] = "b"
+			m["ergaleia/third_party/claude/NOTES.txt"] = "c"
+		})
+		head := edited(stray, func(m map[string]string) {
+			m["ergaleia/third_party/README.md"] = "changed"
+			delete(m, "ergaleia/third_party/antigravity/NOTES.txt")
+			m["ergaleia/third_party/claude/NEW.txt"] = "d"
+		})
+
+		for _, allow := range []bool{false, true} {
+			requireNoProblems(t, check.CheckFrozen(baseRelease(cat, stray), headRelease(cat, head), allow))
+		}
+	})
+
+	t.Run("an unreadable vendor root is one problem naming it", func(t *testing.T) {
+		base := check.Release{
+			Root:      check.Dir{Name: "base", FS: failingReadDirFS{MapFS: tree(files), name: "ergaleia/third_party"}},
+			Catalogue: check.File{Name: baseCatalogueName, Data: []byte(cat)},
+		}
+
+		problems := check.CheckFrozen(base, headRelease(cat, files), false)
+
+		requireOneProblem(t, problems, "base/ergaleia/third_party", "cannot read: boom")
+	})
+
+	t.Run("an unreadable vendor directory is named and the other vendors are still checked", func(t *testing.T) {
+		both := edited(files, func(m map[string]string) { m["ergaleia/third_party/codex/v1/rollout.proto"] = "x" })
+		base := check.Release{
+			Root:      check.Dir{Name: "base", FS: failingReadDirFS{MapFS: tree(both), name: "ergaleia/third_party/claude"}},
+			Catalogue: check.File{Name: baseCatalogueName, Data: []byte(cat)},
+		}
+		head := edited(both, func(m map[string]string) { m["ergaleia/third_party/codex/v1/rollout.proto"] = "changed" })
+
+		problems := check.CheckFrozen(base, headRelease(cat, head), false)
+
+		requireProblems(t, problems,
+			"base/ergaleia/third_party/claude: cannot read: boom",
+			"head/ergaleia/third_party/codex/v1/rollout.proto: file of released revision ergaleia/third_party/codex/v1 was changed",
+		)
 	})
 }
 

@@ -340,6 +340,8 @@ inputs:
 			{"a v1 directory is a package directory, not a major", moduleBase + "/v1/x", "v2.0.0", moduleBase + "/v2/v1/x"},
 			{"a v-prefixed directory that is not a major", moduleBase + "/v2x/y", "v2.0.0", moduleBase + "/v2/v2x/y"},
 			{"a directory v0", moduleBase + "/v0/y", "v2.0.0", moduleBase + "/v2/v0/y"},
+			{"directory names that only contain dots", moduleBase + "/a..b/..x/y.z", "v2.0.0", moduleBase + "/v2/a..b/..x/y.z"},
+			{"a dot-prefixed directory", moduleBase + "/.hidden/y", "v0.4.0", moduleBase + "/.hidden/y"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -361,6 +363,11 @@ inputs:
 			{"the module with a trailing slash", moduleBase + "/"},
 			{"a prefix of the module", "github.com/abrosimov"},
 			{"an empty value", ""},
+			{"a dot-dot segment leaving the module", moduleBase + "/../x"},
+			{"a dot segment", moduleBase + "/ergaleia/./x"},
+			{"a dot-dot segment below a major suffix", moduleBase + "/v2/../x"},
+			{"a trailing dot-dot segment", moduleBase + "/x/.."},
+			{"a lone dot", moduleBase + "/."},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
