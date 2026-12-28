@@ -368,10 +368,12 @@ inputs:
 			{"a dot-dot segment below a major suffix", moduleBase + "/v2/../x"},
 			{"a trailing dot-dot segment", moduleBase + "/x/.."},
 			{"a lone dot", moduleBase + "/."},
+			{"an empty segment between packages", moduleBase + "/a//b"},
+			{"a trailing slash after a package", moduleBase + "/x/"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				got, problems := goTemplateOf(templateWithOverrides("    - file_option: go_package\n      path: a.proto\n      value: \""+tt.value+"\"\n"), "v0.4.0", "X")
+				got, problems := goTemplateOf(templateWithOverrides("    - file_option: go_package\n      path: a.proto\n      value: \""+tt.value+"\"\n"), "v2.0.0", "X")
 
 				requireOneProblem(t, problems, templateName, `managed.override go_package "`+tt.value+`" is not a package of `+moduleBase)
 				if got != nil {
