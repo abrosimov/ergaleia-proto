@@ -139,7 +139,7 @@ func packageInModule(importPath string) (string, bool) {
 		return "", false
 	}
 	for segment := range strings.SplitSeq(rest, "/") {
-		if segment == "." || segment == ".." {
+		if segment == "" || segment == "." || segment == ".." {
 			return "", false
 		}
 	}
