@@ -222,21 +222,10 @@ tasks:
               ;;
             *) exit "$status" ;;
           esac
-          # Generation inputs that changed since the released commit make a
-          # patch release even when the schemas did not change.
-          generation=""
-          status=0
-          git diff --quiet "$tag^" HEAD -- \
-            Taskfile.yml buf.gen.go.yaml buf.gen.python.yaml release/_go python tools/schemacheck \
-            ':(exclude,glob)tools/schemacheck/**/*_test.go' \
-            ':(exclude,glob)tools/schemacheck/**/testdata/**' || status=$?
-          case "$status" in
-            0) ;;
-            1) generation="--generation-changed" ;;
-            *) exit "$status" ;;
-          esac
+          # Only a change to the schemas or the catalogue is released; a change
+          # to how the code is generated ships with the next one.
           version="$("{{.SCHEMACHECK}}" release-version --version-major VERSION_MAJOR \
-            --last-tag "$tag" $breaking $generation \
+            --last-tag "$tag" $breaking \
             --base-image "{{.BASE_IMAGE}}" --base-catalogue "{{.BASE}}/catalogue/catalogue.txtpb" \
             --head-image "{{.HEAD_IMAGE}}" --head-catalogue catalogue/catalogue.txtpb)" || {
             echo "schemacheck release-version failed; its problems are above" >&2
