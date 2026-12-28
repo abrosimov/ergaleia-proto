@@ -138,6 +138,11 @@ func packageInModule(importPath string) (string, bool) {
 	if !ok || rest == "" {
 		return "", false
 	}
+	for segment := range strings.SplitSeq(rest, "/") {
+		if segment == "." || segment == ".." {
+			return "", false
+		}
+	}
 	first, after, _ := strings.Cut(rest, "/")
 	if majorSuffix.MatchString(first) {
 		rest = after

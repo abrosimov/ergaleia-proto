@@ -377,8 +377,6 @@ func stringField(m protoreflect.Message, name protoreflect.Name) string {
 	return m.Get(f).String()
 }
 
-// boolField reads an absent field as false: the frozen check's descriptor and catalogues
-// released before later_versions lack it.
 func boolField(m protoreflect.Message, name protoreflect.Name) bool {
 	f := m.Descriptor().Fields().ByName(name)
 	if f == nil || !isSingularBool(f) {

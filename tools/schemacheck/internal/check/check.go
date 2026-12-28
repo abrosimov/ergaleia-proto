@@ -7,10 +7,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-const (
-	vendorRoot     = "ergaleia/third_party"
-	antigravityDir = vendorRoot + "/antigravity"
-)
+const vendorRoot = "ergaleia/third_party"
 
 type Problem struct {
 	Where string
