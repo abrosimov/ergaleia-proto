@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -48,6 +49,12 @@ func mustFrozenFieldsCatalogue() protoreflect.MessageDescriptor {
 					field("step_message", 4),
 					field("metadata_message", 5),
 					field("source_sha256", 6),
+					{
+						Name:   proto.String(string(laterVersionsField)),
+						Number: proto.Int32(7),
+						Label:  optional,
+						Type:   descriptorpb.FieldDescriptorProto_TYPE_BOOL.Enum(),
+					},
 				},
 			},
 		},
@@ -115,6 +122,7 @@ func releasedEntries(baseName string, base []Entry, headName string, head []Entr
 			{"step_message", released.StepMessage, now.StepMessage},
 			{"metadata_message", released.MetadataMessage, now.MetadataMessage},
 			{"source_sha256", released.SourceSHA256, now.SourceSHA256},
+			{string(laterVersionsField), strconv.FormatBool(released.LaterVersions), strconv.FormatBool(now.LaterVersions)},
 		} {
 			if f.released != f.now {
 				problems = append(problems, Problem{
