@@ -15,42 +15,22 @@ import (
 	"testing"
 
 	"golang.org/x/mod/modfile"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 const consumerSource = `package main
 
 import (
 	"fmt"
-	"strings"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	schemacatalogue "MODULE/ergaleia/schemacatalogue/v1"
-	"MODULE/ergaleia/third_party/antigravity"
+	cortex "MODULE/ergaleia/third_party/antigravity/v1_6_4/third_party/jetski/cortex_pb"
+	coder "MODULE/ergaleia/third_party/antigravity/v1_6_4/third_party/gemini_coder/proto"
 )
 
 func main() {
-	revisions := antigravity.Revisions()
-	fmt.Printf("revisions=%s\n", strings.Join(revisions, ","))
-
-	_, err := antigravity.Files("no_such_revision")
-	fmt.Printf("unknown=%v\n", err)
-
-	first, err := antigravity.Files(revisions[0])
-	if err != nil {
-		fmt.Printf("files %s: %v\n", revisions[0], err)
-		return
-	}
-	second, err := antigravity.Files(revisions[0])
-	if err != nil {
-		fmt.Printf("files %s: %v\n", revisions[0], err)
-		return
-	}
-	fmt.Printf("distinct=%v\n", first != second)
-
 	catalogue, err := schemacatalogue.Load()
 	if err != nil {
 		fmt.Printf("load: %v\n", err)
@@ -58,25 +38,49 @@ func main() {
 	}
 	fmt.Printf("entries=%d\n", len(catalogue.GetEntries()))
 	for _, e := range catalogue.GetEntries() {
-		files, err := antigravity.Files(e.GetSchemaRevision())
-		if err != nil {
-			fmt.Printf("entry %s %s: %v\n", e.GetVendor(), e.GetAppVersion(), err)
-			continue
-		}
-		for _, name := range []string{e.GetStepMessage(), e.GetMetadataMessage()} {
-			kind := "missing"
-			if d, err := files.FindDescriptorByName(protoreflect.FullName(name)); err == nil {
-				kind = "other"
-				if _, ok := d.(protoreflect.MessageDescriptor); ok {
-					kind = "message"
-				}
-			}
-			_, globalErr := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
-			fmt.Printf("entry %s %s %s %s global=%v\n", e.GetVendor(), e.GetAppVersion(), name, kind, globalErr == nil)
-		}
+		fmt.Printf("entry %s %s later_versions=%v step=%s metadata=%s\n",
+			e.GetVendor(), e.GetAppVersion(), e.GetLaterVersions(), e.GetStepMessage(), e.GetMetadataMessage())
+	}
+
+	for _, m := range []struct {
+		role string
+		name protoreflect.FullName
+	}{
+		{"step", (&coder.Step{}).ProtoReflect().Descriptor().FullName()},
+		{"metadata", (&cortex.CortexTrajectoryMetadata{}).ProtoReflect().Descriptor().FullName()},
+	} {
+		_, err := protoregistry.GlobalFiles.FindDescriptorByName(m.name)
+		fmt.Printf("typed %s=%s registered=%v\n", m.role, m.name, err == nil)
 	}
 }
 `
+
+type catalogueEntry struct {
+	vendor, appVersion, step, metadata string
+	laterVersions                      bool
+}
+
+func readEntries(text string) []catalogueEntry {
+	laterVersions := regexp.MustCompile(`(?m)^\s*later_versions: true\s*$`)
+	var entries []catalogueEntry
+	for _, block := range strings.Split(text, "entries {")[1:] {
+		field := func(name string) string {
+			m := regexp.MustCompile(`(?m)^\s*` + name + `: "([^"]*)"`).FindStringSubmatch(block)
+			if m == nil {
+				return ""
+			}
+			return m[1]
+		}
+		entries = append(entries, catalogueEntry{
+			vendor:        field("vendor"),
+			appVersion:    field("app_version"),
+			step:          field("step_message"),
+			metadata:      field("metadata_message"),
+			laterVersions: laterVersions.MatchString(block),
+		})
+	}
+	return entries
+}
 
 func runIn(t *testing.T, dir, name string, args ...string) string {
 	t.Helper()
@@ -89,14 +93,6 @@ func runIn(t *testing.T, dir, name string, args ...string) string {
 		t.Fatalf("%s %s (in %s): %v\nstdout:\n%s\nstderr:\n%s", name, strings.Join(args, " "), dir, err, stdout.String(), stderr.String())
 	}
 	return stdout.String()
-}
-
-func submatches(re *regexp.Regexp, text string) []string {
-	var values []string
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
-		values = append(values, m[1])
-	}
-	return values
 }
 
 func TestAssembledModuleOfTheRepository(t *testing.T) {
@@ -123,13 +119,23 @@ func TestAssembledModuleOfTheRepository(t *testing.T) {
 		}
 	}
 	slices.Sort(wantRevisions)
-	vendors := submatches(regexp.MustCompile(`(?m)^\s*vendor: "([^"]*)"`), string(catalogueText))
-	appVersions := submatches(regexp.MustCompile(`(?m)^\s*app_version: "([^"]*)"`), string(catalogueText))
-	steps := submatches(regexp.MustCompile(`(?m)^\s*step_message: "([^"]*)"`), string(catalogueText))
-	metadatas := submatches(regexp.MustCompile(`(?m)^\s*metadata_message: "([^"]*)"`), string(catalogueText))
-	if len(vendors) == 0 || len(vendors) != len(appVersions) || len(vendors) != len(steps) || len(vendors) != len(metadatas) {
-		t.Fatalf("the catalogue's entries could not be read: %d vendors, %d versions, %d steps, %d metadata messages",
-			len(vendors), len(appVersions), len(steps), len(metadatas))
+	catalogueEntries := readEntries(string(catalogueText))
+	wantLater := map[string]bool{"antigravity": false, "claude": true, "codex": true}
+	if len(catalogueEntries) != len(wantLater) {
+		t.Fatalf("the catalogue holds %d entries, want one for each of %v", len(catalogueEntries), wantLater)
+	}
+	var antigravityEntry catalogueEntry
+	for _, e := range catalogueEntries {
+		later, known := wantLater[e.vendor]
+		if !known || e.laterVersions != later {
+			t.Fatalf("entry %+v: want a vendor of %v with later_versions as listed", e, wantLater)
+		}
+		if e.vendor == "antigravity" {
+			antigravityEntry = e
+		}
+	}
+	if antigravityEntry.step == "" || antigravityEntry.metadata == "" {
+		t.Fatalf("the Antigravity entry %+v names no step_message or metadata_message", antigravityEntry)
 	}
 
 	toolMod, err := modfile.Parse("go.mod", toolGoMod, nil)
@@ -166,17 +172,28 @@ func TestAssembledModuleOfTheRepository(t *testing.T) {
 				"--out", module,
 			), 0)
 
-			var goFiles, antigravityGo []string
+			var goFiles, binpbFiles []string
+			generatedRevisions := map[string]bool{}
 			err := filepath.WalkDir(module, func(path string, d fs.DirEntry, err error) error {
-				if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+				if err != nil || d.IsDir() {
 					return err
 				}
 				rel, err := filepath.Rel(module, path)
-				goFiles = append(goFiles, filepath.ToSlash(rel))
-				if strings.HasPrefix(filepath.ToSlash(rel), "ergaleia/third_party/antigravity/") {
-					antigravityGo = append(antigravityGo, filepath.ToSlash(rel))
+				if err != nil {
+					return err
 				}
-				return err
+				rel = filepath.ToSlash(rel)
+				if strings.HasSuffix(rel, ".binpb") {
+					binpbFiles = append(binpbFiles, rel)
+				}
+				if !strings.HasSuffix(rel, ".go") {
+					return nil
+				}
+				goFiles = append(goFiles, rel)
+				if revision, ok := strings.CutPrefix(rel, "ergaleia/third_party/antigravity/"); ok && strings.HasSuffix(rel, ".pb.go") {
+					generatedRevisions[strings.SplitN(revision, "/", 2)[0]] = true
+				}
+				return nil
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -184,28 +201,16 @@ func TestAssembledModuleOfTheRepository(t *testing.T) {
 			if !slices.ContainsFunc(goFiles, func(f string) bool { return strings.HasSuffix(f, ".pb.go") }) {
 				t.Errorf("the module holds no generated Go: %v", goFiles)
 			}
-			if !slices.Equal(antigravityGo, []string{"ergaleia/third_party/antigravity/revisions.go"}) {
-				t.Errorf("Go under the Antigravity directory = %v, want only revisions.go", antigravityGo)
+			for _, revision := range wantRevisions {
+				if !generatedRevisions[revision] {
+					t.Errorf("the module holds no generated Go for Antigravity revision %s: %v", revision, goFiles)
+				}
 			}
-
-			revisionFiles, err := filepath.Glob(filepath.Join(module, "ergaleia", "third_party", "antigravity", "revisions", "*.binpb"))
-			if err != nil || len(revisionFiles) != len(wantRevisions) {
-				t.Fatalf("revision files = %v (%v), want one per revision directory %v", revisionFiles, err, wantRevisions)
+			if slices.Contains(goFiles, "ergaleia/third_party/antigravity/revisions.go") {
+				t.Error("the module still holds the descriptor-set API ergaleia/third_party/antigravity/revisions.go")
 			}
-			for _, file := range revisionFiles {
-				data, err := os.ReadFile(file)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var set descriptorpb.FileDescriptorSet
-				if err := proto.Unmarshal(data, &set); err != nil {
-					t.Fatalf("%s: %v", file, err)
-				}
-				for _, f := range set.GetFile() {
-					if f.GetSourceCodeInfo() != nil || len(f.ProtoReflect().GetUnknown()) > 0 {
-						t.Errorf("%s: %s keeps source info or a file-level unknown field", filepath.Base(file), f.GetName())
-					}
-				}
+			if len(binpbFiles) != 0 {
+				t.Errorf("the module holds descriptor sets %v, want none", binpbFiles)
 			}
 
 			consumer := filepath.Join(dir, "consumer")
@@ -221,13 +226,11 @@ func TestAssembledModuleOfTheRepository(t *testing.T) {
 			runIn(t, module, "go", "vet", "./...")
 			got := runIn(t, consumer, "go", "run", ".")
 
-			want := fmt.Sprintf("revisions=%s\nunknown=unknown Antigravity schema revision \"no_such_revision\"\ndistinct=true\nentries=%d\n",
-				strings.Join(wantRevisions, ","), len(vendors))
-			for i := range vendors {
-				for _, name := range []string{steps[i], metadatas[i]} {
-					want += fmt.Sprintf("entry %s %s %s message global=false\n", vendors[i], appVersions[i], name)
-				}
+			want := fmt.Sprintf("entries=%d\n", len(catalogueEntries))
+			for _, e := range catalogueEntries {
+				want += fmt.Sprintf("entry %s %s later_versions=%v step=%s metadata=%s\n", e.vendor, e.appVersion, e.laterVersions, e.step, e.metadata)
 			}
+			want += fmt.Sprintf("typed step=%s registered=true\ntyped metadata=%s registered=true\n", antigravityEntry.step, antigravityEntry.metadata)
 			if got != want {
 				t.Errorf("the consumer printed\n%s\nwant\n%s", got, want)
 			}

@@ -1,10 +1,12 @@
 package check_test
 
 import (
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -285,6 +287,59 @@ func TestCheckFrozenReleasedEntryFields(t *testing.T) {
 		added.appVersion = "1.7.0"
 		added.sha = "c" + goodSHA[1:]
 		problems := check.CheckFrozen(baseRelease(base, releasedFiles()), headRelease(catalogueText(validEntry(), added), releasedFiles()), false)
+		requireNoProblems(t, problems)
+	})
+}
+
+func TestCheckFrozenLaterVersions(t *testing.T) {
+	const where = `base-catalogue.txtpb: entry 2 (vendor "claude", app_version "2.1.132")`
+	files := edited(releasedFiles(), func(m map[string]string) { m[laterDir+"/session_log.proto"] = "x" })
+	released := catalogueText(validEntry(), laterEntry())
+	withLaterVersions := func(later string) string {
+		e := laterEntry()
+		e.laterVersions = false
+		return catalogueText(validEntry()) + strings.Replace(e.text(), "}\n", later+"}\n", 1)
+	}
+
+	for _, allow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("allow-removal %v", allow), func(t *testing.T) {
+			t.Run("identical entries are clean", func(t *testing.T) {
+				requireNoProblems(t, check.CheckFrozen(baseRelease(released, files), headRelease(released, files), allow))
+			})
+
+			t.Run("later_versions dropped from a released entry", func(t *testing.T) {
+				problems := check.CheckFrozen(baseRelease(released, files), headRelease(withLaterVersions(""), files), allow)
+
+				requireOneProblem(t, problems, where, `later_versions of a released entry changed from "true" to "false" in head-catalogue.txtpb`)
+			})
+
+			t.Run("later_versions set to false explicitly", func(t *testing.T) {
+				problems := check.CheckFrozen(baseRelease(released, files), headRelease(withLaterVersions("  later_versions: false\n"), files), allow)
+
+				requireOneProblem(t, problems, where, `later_versions of a released entry changed from "true" to "false" in head-catalogue.txtpb`)
+			})
+
+			t.Run("later_versions added to a released entry", func(t *testing.T) {
+				problems := check.CheckFrozen(baseRelease(withLaterVersions(""), files), headRelease(released, files), allow)
+
+				requireOneProblem(t, problems, where, `later_versions of a released entry changed from "false" to "true" in head-catalogue.txtpb`)
+			})
+		})
+	}
+
+	t.Run("a released entry without the field equals one with false", func(t *testing.T) {
+		explicit := withLaterVersions("  later_versions: false\n")
+		requireNoProblems(t, check.CheckFrozen(baseRelease(withLaterVersions(""), files), headRelease(explicit, files), false))
+	})
+
+	t.Run("a new entry with later_versions in head is not frozen", func(t *testing.T) {
+		added := laterEntry()
+		added.vendor = "codex"
+		added.appVersion = "0.162.1"
+		head := edited(files, func(m map[string]string) { m["ergaleia/third_party/codex/v1/rollout.proto"] = "x" })
+
+		problems := check.CheckFrozen(baseRelease(released, files), headRelease(released+added.text(), head), false)
+
 		requireNoProblems(t, problems)
 	})
 }
