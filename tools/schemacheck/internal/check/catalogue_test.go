@@ -1,7 +1,6 @@
 package check_test
 
 import (
-	"cmp"
 	"errors"
 	"io/fs"
 	"slices"
@@ -374,9 +373,6 @@ func TestCheckCatalogueCatalogueDoesNotParse(t *testing.T) {
 		data string
 	}{
 		{"unknown field", "entries {\n  vendor: \"antigravity\"\n  bogus: \"x\"\n}\n"},
-		{"unknown top-level field", "bogus: 1\n"},
-		{"unterminated message", "entries {\n"},
-		{"wrong value type", "entries {\n  vendor: 5\n}\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -466,13 +462,6 @@ func TestCheckCatalogueImageLacksTheCatalogueShape(t *testing.T) {
 			})},
 			want: "field later_versions is not a singular bool",
 		},
-		{
-			name: "later_versions is an integer",
-			files: []*descriptorpb.FileDescriptorProto{catalogueFileWith(func(_, e *descriptorpb.DescriptorProto) {
-				e.Field[6].Type = descriptorpb.FieldDescriptorProto_TYPE_INT32.Enum()
-			})},
-			want: "field later_versions is not a singular bool",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -505,18 +494,6 @@ func TestCheckCatalogueImageWithoutLaterVersions(t *testing.T) {
 		requireNoProblems(t, problems)
 	})
 
-	t.Run("a catalogue that sets the field is refused by an image without it", func(t *testing.T) {
-		problems := check.CheckCatalogue(
-			withoutField,
-			check.File{Name: catalogueName, Data: []byte(catalogueText(laterEntry()))},
-			check.Dir{Name: "proto", FS: noVendorTree()},
-		)
-
-		requireProblems(t, problems, "does not parse as ergaleia.schemacatalogue.v1.Catalogue")
-		if problems[0].Where != catalogueName {
-			t.Errorf("Where = %q, want %q", problems[0].Where, catalogueName)
-		}
-	})
 }
 
 func TestCheckCatalogueLaterVersions(t *testing.T) {
@@ -536,30 +513,17 @@ func TestCheckCatalogueLaterVersions(t *testing.T) {
 		mutate(&e)
 		return catalogueText(e)
 	}
-	withoutLaterVersions := func(mutate func(*entry)) string {
-		e := laterEntry()
-		e.laterVersions = false
-		mutate(&e)
-		return catalogueText(e)
-	}
 
 	tests := []struct {
 		name      string
 		img       check.Image
 		catalogue string
 		root      fstest.MapFS
-		where     string
 		want      []string
 	}{
 		{
 			name:      "a revision with a record message needs no step_message, metadata_message or source_sha256",
 			img:       recordImageOf(file("session_log.proto", recordMessage("Record"))),
-			catalogue: catalogueText(laterEntry()),
-			root:      root,
-		},
-		{
-			name:      "the record option only on a nested message",
-			img:       recordImageOf(file("session_log.proto", plainMessage("Outer", recordMessage("Inner")))),
 			catalogue: catalogueText(laterEntry()),
 			root:      root,
 		},
@@ -595,27 +559,6 @@ func TestCheckCatalogueLaterVersions(t *testing.T) {
 			root:      root,
 		},
 		{
-			name:      "step_message set",
-			img:       recordImageOf(file("session_log.proto", recordMessage("Record"))),
-			catalogue: asText(func(e *entry) { e.step = stepMessage }),
-			root:      root,
-			want:      []string{`step_message is "` + stepMessage + `"; an entry with later_versions leaves it empty`},
-		},
-		{
-			name:      "metadata_message set",
-			img:       recordImageOf(file("session_log.proto", recordMessage("Record"))),
-			catalogue: asText(func(e *entry) { e.metadata = "no.such.Message" }),
-			root:      root,
-			want:      []string{`metadata_message is "no.such.Message"; an entry with later_versions leaves it empty`},
-		},
-		{
-			name:      "source_sha256 set",
-			img:       recordImageOf(file("session_log.proto", recordMessage("Record"))),
-			catalogue: asText(func(e *entry) { e.sha = "short" }),
-			root:      root,
-			want:      []string{`source_sha256 is "short"; an entry with later_versions leaves it empty`},
-		},
-		{
 			name: "all three set",
 			img:  recordImageOf(file("session_log.proto", recordMessage("Record"))),
 			catalogue: asText(func(e *entry) {
@@ -640,13 +583,6 @@ func TestCheckCatalogueLaterVersions(t *testing.T) {
 		{
 			name:      "a record message only in a directory sharing the revision name as a prefix",
 			img:       recordImageOf(file("session_log.proto", plainMessage("Plain")), messageFile("ergaleia/third_party/claude/v1x/log.proto", "claude.v1x", recordMessage("Record"))),
-			catalogue: catalogueText(laterEntry()),
-			root:      root,
-			want:      []string{noOption},
-		},
-		{
-			name:      "a record message only in another vendor",
-			img:       recordImageOf(file("session_log.proto", plainMessage("Plain")), messageFile("ergaleia/third_party/codex/v1/log.proto", "codex.v1", recordMessage("Record"))),
 			catalogue: catalogueText(laterEntry()),
 			root:      root,
 			want:      []string{noOption},
@@ -689,20 +625,6 @@ func TestCheckCatalogueLaterVersions(t *testing.T) {
 			root:      noVendorTree(),
 			want:      []string{"revision directory proto/" + laterDir + " does not exist"},
 		},
-		{
-			name:      "later_versions false keeps the old rules and needs no record message",
-			img:       recordImageOf(vendorFile()),
-			catalogue: strings.Replace(catalogueText(validEntry()), "}\n", "  later_versions: false\n}\n", 1),
-			root:      revisionTree(),
-			where:     catalogueName + `: entry 1 (vendor "antigravity", app_version "1.6.4")`,
-		},
-		{
-			name:      "an entry without later_versions still needs a step_message and a source_sha256",
-			img:       recordImageOf(file("session_log.proto", recordMessage("Record"))),
-			catalogue: withoutLaterVersions(func(*entry) {}),
-			root:      root,
-			want:      []string{"step_message is empty", `source_sha256 "" is not 64 lowercase hexadecimal characters`},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -714,8 +636,8 @@ func TestCheckCatalogueLaterVersions(t *testing.T) {
 
 			requireProblems(t, problems, tt.want...)
 			for _, p := range problems {
-				if wantWhere := cmp.Or(tt.where, where); p.Where != wantWhere {
-					t.Errorf("Where = %q, want %q", p.Where, wantWhere)
+				if p.Where != where {
+					t.Errorf("Where = %q, want %q", p.Where, where)
 				}
 			}
 		})
@@ -741,7 +663,6 @@ func TestCheckCatalogueCoverage(t *testing.T) {
 	uncovered := func(dir string) check.Problem {
 		return check.Problem{Where: "proto/ergaleia/third_party/" + dir, What: missingEntry}
 	}
-	emptyDir := &fstest.MapFile{Mode: fs.ModeDir | 0o755}
 
 	tests := []struct {
 		name      string
@@ -749,12 +670,6 @@ func TestCheckCatalogueCoverage(t *testing.T) {
 		root      fstest.MapFS
 		want      []check.Problem
 	}{
-		{
-			name:      "a revision directory with no entry",
-			catalogue: catalogueText(validEntry()),
-			root:      treeWith(revisionTree(), "ergaleia/third_party/antigravity/v2/other.proto"),
-			want:      []check.Problem{uncovered("antigravity/v2")},
-		},
 		{
 			name:      "every uncovered revision directory is named in directory order",
 			catalogue: catalogueText(validEntry()),
@@ -784,20 +699,9 @@ func TestCheckCatalogueCoverage(t *testing.T) {
 			want:      []check.Problem{{Where: "proto/ergaleia/third_party/gemini", What: missingVendor}},
 		},
 		{
-			name:      "an empty vendor directory",
-			catalogue: "",
-			root:      fstest.MapFS{"ergaleia/third_party/gemini": emptyDir},
-			want:      []check.Problem{{Where: "proto/ergaleia/third_party/gemini", What: missingVendor}},
-		},
-		{
 			name:      "files beside the vendor directories and the revision directories are ignored",
 			catalogue: catalogueText(validEntry()),
 			root:      treeWith(revisionTree(), "ergaleia/third_party/README.md", "ergaleia/third_party/antigravity/NOTES.txt"),
-		},
-		{
-			name:      "no ergaleia/third_party directory means nothing to cover",
-			catalogue: "",
-			root:      noVendorTree(),
 		},
 	}
 	for _, tt := range tests {

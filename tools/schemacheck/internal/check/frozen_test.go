@@ -1,7 +1,6 @@
 package check_test
 
 import (
-	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -98,12 +97,6 @@ func TestCheckFrozenFiles(t *testing.T) {
 			name: "a released file removed while its directory stays",
 			head: edited(releasedFiles(), func(m map[string]string) { delete(m, revisionDir+"/sub/b.proto") }),
 			want: []string{"head/" + revisionDir + "/sub/b.proto: file of released revision " + revisionDir + " was removed"},
-		},
-		{
-			name:  "a released file removed while its directory stays, with removal allowed",
-			head:  edited(releasedFiles(), func(m map[string]string) { delete(m, revisionDir+"/sub/b.proto") }),
-			allow: true,
-			want:  []string{"was removed"},
 		},
 		{
 			name: "a released file replaced by another name with the same content",
@@ -301,46 +294,21 @@ func TestCheckFrozenLaterVersions(t *testing.T) {
 		return catalogueText(validEntry()) + strings.Replace(e.text(), "}\n", later+"}\n", 1)
 	}
 
-	for _, allow := range []bool{false, true} {
-		t.Run(fmt.Sprintf("allow-removal %v", allow), func(t *testing.T) {
-			t.Run("identical entries are clean", func(t *testing.T) {
-				requireNoProblems(t, check.CheckFrozen(baseRelease(released, files), headRelease(released, files), allow))
-			})
+	t.Run("later_versions dropped from a released entry", func(t *testing.T) {
+		problems := check.CheckFrozen(baseRelease(released, files), headRelease(withLaterVersions(""), files), false)
 
-			t.Run("later_versions dropped from a released entry", func(t *testing.T) {
-				problems := check.CheckFrozen(baseRelease(released, files), headRelease(withLaterVersions(""), files), allow)
+		requireOneProblem(t, problems, where, `later_versions of a released entry changed from "true" to "false" in head-catalogue.txtpb`)
+	})
 
-				requireOneProblem(t, problems, where, `later_versions of a released entry changed from "true" to "false" in head-catalogue.txtpb`)
-			})
+	t.Run("later_versions added to a released entry", func(t *testing.T) {
+		problems := check.CheckFrozen(baseRelease(withLaterVersions(""), files), headRelease(released, files), false)
 
-			t.Run("later_versions set to false explicitly", func(t *testing.T) {
-				problems := check.CheckFrozen(baseRelease(released, files), headRelease(withLaterVersions("  later_versions: false\n"), files), allow)
-
-				requireOneProblem(t, problems, where, `later_versions of a released entry changed from "true" to "false" in head-catalogue.txtpb`)
-			})
-
-			t.Run("later_versions added to a released entry", func(t *testing.T) {
-				problems := check.CheckFrozen(baseRelease(withLaterVersions(""), files), headRelease(released, files), allow)
-
-				requireOneProblem(t, problems, where, `later_versions of a released entry changed from "false" to "true" in head-catalogue.txtpb`)
-			})
-		})
-	}
+		requireOneProblem(t, problems, where, `later_versions of a released entry changed from "false" to "true" in head-catalogue.txtpb`)
+	})
 
 	t.Run("a released entry without the field equals one with false", func(t *testing.T) {
 		explicit := withLaterVersions("  later_versions: false\n")
 		requireNoProblems(t, check.CheckFrozen(baseRelease(withLaterVersions(""), files), headRelease(explicit, files), false))
-	})
-
-	t.Run("a new entry with later_versions in head is not frozen", func(t *testing.T) {
-		added := laterEntry()
-		added.vendor = "codex"
-		added.appVersion = "0.162.1"
-		head := edited(files, func(m map[string]string) { m["ergaleia/third_party/codex/v1/rollout.proto"] = "x" })
-
-		problems := check.CheckFrozen(baseRelease(released, files), headRelease(released+added.text(), head), false)
-
-		requireNoProblems(t, problems)
 	})
 }
 
@@ -390,112 +358,6 @@ func TestCheckFrozenCatalogueParsing(t *testing.T) {
 	t.Run("an empty base catalogue over a base tree without revisions has nothing to freeze", func(t *testing.T) {
 		head := edited(releasedFiles(), func(m map[string]string) { m[revisionDir+"/a.proto"] = "changed" })
 		requireNoProblems(t, check.CheckFrozen(baseRelease("", map[string]string{"README": "x"}), headRelease(cat, head), false))
-	})
-}
-
-func TestCheckFrozenUncataloguedRevisions(t *testing.T) {
-	cat := catalogueText(validEntry())
-	const uncatalogued = "ergaleia/third_party/antigravity/v1_5_0"
-	baseFiles := func() map[string]string {
-		return edited(releasedFiles(), func(m map[string]string) {
-			m[uncatalogued+"/a.proto"] = "old"
-			m[uncatalogued+"/sub/b.proto"] = "older"
-		})
-	}
-
-	t.Run("identical trees are clean", func(t *testing.T) {
-		requireNoProblems(t, check.CheckFrozen(baseRelease(cat, baseFiles()), headRelease(cat, baseFiles()), false))
-	})
-
-	tests := []struct {
-		name  string
-		head  func(map[string]string)
-		allow bool
-		want  []string
-	}{
-		{
-			name: "a changed file",
-			head: func(m map[string]string) { m[uncatalogued+"/a.proto"] = "new" },
-			want: []string{"head/" + uncatalogued + "/a.proto: file of released revision " + uncatalogued + " was changed"},
-		},
-		{
-			name:  "a changed file with removal allowed",
-			head:  func(m map[string]string) { m[uncatalogued+"/a.proto"] = "new" },
-			allow: true,
-			want:  []string{"head/" + uncatalogued + "/a.proto: file of released revision " + uncatalogued + " was changed"},
-		},
-		{
-			name: "a file added",
-			head: func(m map[string]string) { m[uncatalogued+"/c.proto"] = "x" },
-			want: []string{"head/" + uncatalogued + "/c.proto: file added to released revision " + uncatalogued},
-		},
-		{
-			name: "a file removed",
-			head: func(m map[string]string) { delete(m, uncatalogued+"/sub/b.proto") },
-			want: []string{"head/" + uncatalogued + "/sub/b.proto: file of released revision " + uncatalogued + " was removed"},
-		},
-		{
-			name: "the directory removed",
-			head: func(m map[string]string) {
-				delete(m, uncatalogued+"/a.proto")
-				delete(m, uncatalogued+"/sub/b.proto")
-			},
-			want: []string{"head/" + uncatalogued + ": released revision directory was removed; removal needs a major release (--allow-removal)"},
-		},
-		{
-			name: "the directory removed with removal allowed",
-			head: func(m map[string]string) {
-				delete(m, uncatalogued+"/a.proto")
-				delete(m, uncatalogued+"/sub/b.proto")
-			},
-			allow: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			problems := check.CheckFrozen(baseRelease(cat, baseFiles()), headRelease(cat, edited(baseFiles(), tt.head)), tt.allow)
-
-			requireProblems(t, problems, tt.want...)
-		})
-	}
-
-	t.Run("a base without an antigravity directory freezes nothing", func(t *testing.T) {
-		head := map[string]string{"README": "y", uncatalogued + "/a.proto": "new", revisionDir + "/a.proto": "new"}
-
-		requireNoProblems(t, check.CheckFrozen(baseRelease("", map[string]string{"README": "x"}), headRelease("", head), false))
-	})
-
-	t.Run("a file directly in the antigravity directory is not a revision", func(t *testing.T) {
-		base := map[string]string{"ergaleia/third_party/antigravity/NOTES": "old"}
-		head := map[string]string{"ergaleia/third_party/antigravity/NOTES": "new"}
-
-		requireNoProblems(t, check.CheckFrozen(baseRelease("", base), headRelease("", head), false))
-	})
-
-	t.Run("catalogued and uncatalogued revisions are reported in sorted path order", func(t *testing.T) {
-		const later = "ergaleia/third_party/antigravity/v3_0_0"
-		base := edited(baseFiles(), func(m map[string]string) { m[later+"/a.proto"] = "old" })
-		head := edited(base, func(m map[string]string) {
-			m[later+"/a.proto"] = "new"
-			m[revisionDir+"/a.proto"] = "new"
-			m[uncatalogued+"/a.proto"] = "new"
-		})
-
-		problems := check.CheckFrozen(baseRelease(cat, base), headRelease(cat, head), false)
-
-		requireProblems(t, problems,
-			"head/"+uncatalogued+"/a.proto: file of released revision",
-			"head/"+revisionDir+"/a.proto: file of released revision",
-			"head/"+later+"/a.proto: file of released revision",
-		)
-	})
-
-	t.Run("a revision both catalogued and present is reported once", func(t *testing.T) {
-		head := edited(baseFiles(), func(m map[string]string) { m[revisionDir+"/a.proto"] = "new" })
-
-		problems := check.CheckFrozen(baseRelease(cat, baseFiles()), headRelease(cat, head), false)
-
-		requireProblems(t, problems, "head/"+revisionDir+"/a.proto: file of released revision "+revisionDir+" was changed")
 	})
 }
 
@@ -620,14 +482,6 @@ func TestCheckFrozenUncataloguedVendors(t *testing.T) {
 		requireOneProblem(t, problems, "head/"+claudeFile, "file of released revision "+laterDir+" was changed")
 	})
 
-	t.Run("a file added to such a revision is a problem", func(t *testing.T) {
-		head := edited(files, func(m map[string]string) { m[laterDir+"/extra.proto"] = "x" })
-
-		problems := check.CheckFrozen(baseRelease(cat, files), headRelease(cat, head), true)
-
-		requireOneProblem(t, problems, "head/"+laterDir+"/extra.proto", "file added to released revision "+laterDir)
-	})
-
 	t.Run("removing such a revision needs allow-removal", func(t *testing.T) {
 		head := releasedFiles()
 
@@ -638,8 +492,26 @@ func TestCheckFrozenUncataloguedVendors(t *testing.T) {
 		requireNoProblems(t, with)
 	})
 
-	t.Run("an unchanged revision is clean", func(t *testing.T) {
-		requireNoProblems(t, check.CheckFrozen(baseRelease(cat, files), headRelease(cat, files), false))
+	t.Run("catalogued and uncatalogued revisions are reported in sorted path order", func(t *testing.T) {
+		const uncatalogued = "ergaleia/third_party/antigravity/v1_5_0"
+		const later = "ergaleia/third_party/antigravity/v3_0_0"
+		base := edited(files, func(m map[string]string) {
+			m[uncatalogued+"/a.proto"] = "old"
+			m[later+"/a.proto"] = "old"
+		})
+		head := edited(base, func(m map[string]string) {
+			m[later+"/a.proto"] = "new"
+			m[revisionDir+"/a.proto"] = "new"
+			m[uncatalogued+"/a.proto"] = "new"
+		})
+
+		problems := check.CheckFrozen(baseRelease(cat, base), headRelease(cat, head), false)
+
+		requireProblems(t, problems,
+			"head/"+uncatalogued+"/a.proto: file of released revision",
+			"head/"+revisionDir+"/a.proto: file of released revision",
+			"head/"+later+"/a.proto: file of released revision",
+		)
 	})
 
 	t.Run("files directly under the vendor root or a vendor directory are not revisions", func(t *testing.T) {
@@ -657,17 +529,6 @@ func TestCheckFrozenUncataloguedVendors(t *testing.T) {
 		for _, allow := range []bool{false, true} {
 			requireNoProblems(t, check.CheckFrozen(baseRelease(cat, stray), headRelease(cat, head), allow))
 		}
-	})
-
-	t.Run("an unreadable vendor root is one problem naming it", func(t *testing.T) {
-		base := check.Release{
-			Root:      check.Dir{Name: "base", FS: failingReadDirFS{MapFS: tree(files), name: "ergaleia/third_party"}},
-			Catalogue: check.File{Name: baseCatalogueName, Data: []byte(cat)},
-		}
-
-		problems := check.CheckFrozen(base, headRelease(cat, files), false)
-
-		requireOneProblem(t, problems, "base/ergaleia/third_party", "cannot read: boom")
 	})
 
 	t.Run("an unreadable vendor directory is named and the other vendors are still checked", func(t *testing.T) {

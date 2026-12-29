@@ -265,6 +265,16 @@ func requireProblems(t *testing.T, got []check.Problem, want ...string) {
 	}
 }
 
+func requireOneProblem(t *testing.T, got []check.Problem, where, what string) {
+	t.Helper()
+	if len(got) != 1 {
+		t.Fatalf("got %d problems, want 1\n%s", len(got), formatProblems(got))
+	}
+	if got[0].Where != where || !strings.Contains(got[0].What, what) {
+		t.Errorf("problem = %q, want Where %q and What containing %q", got[0].String(), where, what)
+	}
+}
+
 func requireNoProblems(t *testing.T, got []check.Problem) {
 	t.Helper()
 	if len(got) != 0 {
