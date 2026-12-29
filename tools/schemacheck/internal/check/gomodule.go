@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 	"golang.org/x/mod/modfile"
 )
 
@@ -74,12 +74,15 @@ func goTemplate(data []byte, modulePath, out string) ([]byte, error) {
 	}
 
 	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	// -1, not 0: the emitter turns a width of 0 into 80 and wraps long scalars.
+	dumper, err := yaml.NewDumper(&buf, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
+	if err != nil {
+		return nil, fmt.Errorf("configuring the template encoder: %w", err)
+	}
+	if err := dumper.Dump(&doc); err != nil {
 		return nil, fmt.Errorf("encoding the template: %w", err)
 	}
-	if err := enc.Close(); err != nil {
+	if err := dumper.Close(); err != nil {
 		return nil, fmt.Errorf("encoding the template: %w", err)
 	}
 	return buf.Bytes(), nil
