@@ -8,6 +8,8 @@ import (
 
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/abrosimov/ergaleia-proto/tools/schemacheck/internal/check"
@@ -36,6 +38,15 @@ func stringField(name string, number int32) *descriptorpb.FieldDescriptorProto {
 	}
 }
 
+func boolField(name string, number int32) *descriptorpb.FieldDescriptorProto {
+	return &descriptorpb.FieldDescriptorProto{
+		Name:   proto.String(name),
+		Number: proto.Int32(number),
+		Label:  descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+		Type:   descriptorpb.FieldDescriptorProto_TYPE_BOOL.Enum(),
+	}
+}
+
 func catalogueFile() *descriptorpb.FileDescriptorProto {
 	return catalogueFileWith(func(*descriptorpb.DescriptorProto, *descriptorpb.DescriptorProto) {})
 }
@@ -60,6 +71,7 @@ func catalogueFileWith(mutate func(catalogue, entry *descriptorpb.DescriptorProt
 			stringField("step_message", 4),
 			stringField("metadata_message", 5),
 			stringField("source_sha256", 6),
+			boolField("later_versions", 7),
 		},
 	}
 	mutate(catalogue, entry)
@@ -103,6 +115,75 @@ func unknownVarint(number protowire.Number, value uint64) []byte {
 	return protowire.AppendVarint(protowire.AppendTag(nil, number, protowire.VarintType), value)
 }
 
+const (
+	recordFieldNumber = 51062
+	recordOptionName  = "ergaleia.logformat.v1.record"
+	messageOptionsRef = ".google.protobuf.MessageOptions"
+	fieldOptionsRef   = ".google.protobuf.FieldOptions"
+	laterDir          = "ergaleia/third_party/claude/v1"
+)
+
+// recordOptions carries the record option as the image does: an unknown field of the options
+// message, because the option's extension is registered in no binary here.
+func recordOptions(wire protowire.Type) *descriptorpb.MessageOptions {
+	var raw []byte
+	if wire == protowire.BytesType {
+		discriminator := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "type")
+		discriminator = protowire.AppendString(protowire.AppendTag(discriminator, 2, protowire.BytesType), "user")
+		selector := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), discriminator)
+		raw = protowire.AppendBytes(protowire.AppendTag(nil, recordFieldNumber, protowire.BytesType), selector)
+	} else {
+		raw = unknownVarint(recordFieldNumber, 1)
+	}
+	options := &descriptorpb.MessageOptions{}
+	options.ProtoReflect().SetUnknown(protoreflect.RawFields(raw))
+	return options
+}
+
+func plainMessage(name string, nested ...*descriptorpb.DescriptorProto) *descriptorpb.DescriptorProto {
+	return &descriptorpb.DescriptorProto{
+		Name:       proto.String(name),
+		Field:      []*descriptorpb.FieldDescriptorProto{stringField("id", 1)},
+		NestedType: nested,
+	}
+}
+
+func recordMessage(name string, nested ...*descriptorpb.DescriptorProto) *descriptorpb.DescriptorProto {
+	m := plainMessage(name, nested...)
+	m.Options = recordOptions(protowire.BytesType)
+	return m
+}
+
+func messageFile(name, pkg string, messages ...*descriptorpb.DescriptorProto) *descriptorpb.FileDescriptorProto {
+	return &descriptorpb.FileDescriptorProto{
+		Name:        proto.String(name),
+		Package:     proto.String(pkg),
+		Syntax:      proto.String("proto3"),
+		MessageType: messages,
+	}
+}
+
+// logformatFiles declares the record option the way record.proto does, extending extendee.
+func logformatFiles(extendee string) []*descriptorpb.FileDescriptorProto {
+	record := messageFile("ergaleia/logformat/v1/record.proto", "ergaleia.logformat.v1", plainMessage("RecordSelector"))
+	record.Dependency = []string{"google/protobuf/descriptor.proto"}
+	record.Extension = []*descriptorpb.FieldDescriptorProto{{
+		Name:     proto.String("record"),
+		Number:   proto.Int32(recordFieldNumber),
+		Label:    descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+		Type:     descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum(),
+		TypeName: proto.String(".ergaleia.logformat.v1.RecordSelector"),
+		Extendee: proto.String(extendee),
+	}}
+	return []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(descriptorpb.File_google_protobuf_descriptor_proto), record}
+}
+
+func recordImage(t *testing.T, extendee string, files ...*descriptorpb.FileDescriptorProto) check.Image {
+	t.Helper()
+	all := append([]*descriptorpb.FileDescriptorProto{catalogueFile()}, logformatFiles(extendee)...)
+	return mustImage(t, append(all, files...)...)
+}
+
 func marshalSet(t *testing.T, files ...*descriptorpb.FileDescriptorProto) []byte {
 	t.Helper()
 	data, err := proto.Marshal(&descriptorpb.FileDescriptorSet{File: files})
@@ -123,6 +204,7 @@ func mustImage(t *testing.T, files ...*descriptorpb.FileDescriptorProto) check.I
 
 type entry struct {
 	vendor, appVersion, revision, step, metadata, sha string
+	laterVersions                                     bool
 }
 
 func validEntry() entry {
@@ -136,16 +218,23 @@ func validEntry() entry {
 	}
 }
 
+func laterEntry() entry {
+	return entry{vendor: "claude", appVersion: "2.1.132", revision: "v1", laterVersions: true}
+}
+
 func (e entry) text() string {
-	return fmt.Sprintf(`entries {
+	text := fmt.Sprintf(`entries {
   vendor: %q
   app_version: %q
   schema_revision: %q
   step_message: %q
   metadata_message: %q
   source_sha256: %q
-}
 `, e.vendor, e.appVersion, e.revision, e.step, e.metadata, e.sha)
+	if e.laterVersions {
+		text += "  later_versions: true\n"
+	}
+	return text + "}\n"
 }
 
 func catalogueText(entries ...entry) string {
@@ -173,6 +262,16 @@ func requireProblems(t *testing.T, got []check.Problem, want ...string) {
 		if !strings.Contains(got[i].String(), w) {
 			t.Errorf("problem %d = %q, want it to contain %q", i+1, got[i].String(), w)
 		}
+	}
+}
+
+func requireOneProblem(t *testing.T, got []check.Problem, where, what string) {
+	t.Helper()
+	if len(got) != 1 {
+		t.Fatalf("got %d problems, want 1\n%s", len(got), formatProblems(got))
+	}
+	if got[0].Where != where || !strings.Contains(got[0].What, what) {
+		t.Errorf("problem = %q, want Where %q and What containing %q", got[0].String(), where, what)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -48,6 +49,12 @@ func mustFrozenFieldsCatalogue() protoreflect.MessageDescriptor {
 					field("step_message", 4),
 					field("metadata_message", 5),
 					field("source_sha256", 6),
+					{
+						Name:   proto.String(string(laterVersionsField)),
+						Number: proto.Int32(7),
+						Label:  optional,
+						Type:   descriptorpb.FieldDescriptorProto_TYPE_BOOL.Enum(),
+					},
 				},
 			},
 		},
@@ -75,10 +82,8 @@ func CheckFrozen(base, head Release, allowRemoval bool) []Problem {
 
 	dirs, dirProblems := frozenRevisions(base.Catalogue.Name, baseEntries)
 	problems = append(problems, dirProblems...)
-	released, err := releasedRevisionDirs(base.Root.FS)
-	if err != nil {
-		problems = append(problems, Problem{Where: path.Join(base.Root.Name, antigravityDir), What: err.Error()})
-	}
+	released, releasedProblems := releasedRevisionDirs(base.Root)
+	problems = append(problems, releasedProblems...)
 	dirs = slices.Compact(slices.Sorted(slices.Values(append(dirs, released...))))
 	for _, dir := range dirs {
 		problems = append(problems, checkFrozenRevision(base.Root, head.Root, dir, allowRemoval)...)
@@ -115,6 +120,7 @@ func releasedEntries(baseName string, base []Entry, headName string, head []Entr
 			{"step_message", released.StepMessage, now.StepMessage},
 			{"metadata_message", released.MetadataMessage, now.MetadataMessage},
 			{"source_sha256", released.SourceSHA256, now.SourceSHA256},
+			{string(laterVersionsField), strconv.FormatBool(released.LaterVersions), strconv.FormatBool(now.LaterVersions)},
 		} {
 			if f.released != f.now {
 				problems = append(problems, Problem{
@@ -145,22 +151,35 @@ func frozenRevisions(catalogue string, entries []Entry) ([]string, []Problem) {
 	return slices.Compact(dirs), problems
 }
 
-// releasedRevisionDirs freezes every revision directory of the base tree, catalogued or not.
-func releasedRevisionDirs(fsys fs.FS) ([]string, error) {
-	entries, err := fs.ReadDir(fsys, antigravityDir)
+// releasedRevisionDirs freezes every revision directory of every vendor in the base tree,
+// catalogued or not.
+func releasedRevisionDirs(base Dir) ([]string, []Problem) {
+	vendors, err := fs.ReadDir(base.FS, vendorRoot)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot read: %w", err)
+		return nil, []Problem{{Where: path.Join(base.Name, vendorRoot), What: "cannot read: " + err.Error()}}
 	}
 	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, path.Join(antigravityDir, e.Name()))
+	var problems []Problem
+	for _, v := range vendors {
+		if !v.IsDir() {
+			continue
+		}
+		vendorDir := path.Join(vendorRoot, v.Name())
+		revisions, err := fs.ReadDir(base.FS, vendorDir)
+		if err != nil {
+			problems = append(problems, Problem{Where: path.Join(base.Name, vendorDir), What: "cannot read: " + err.Error()})
+			continue
+		}
+		for _, r := range revisions {
+			if r.IsDir() {
+				dirs = append(dirs, path.Join(vendorDir, r.Name()))
+			}
 		}
 	}
-	return dirs, nil
+	return dirs, problems
 }
 
 func checkFrozenRevision(base, head Dir, dir string, allowRemoval bool) []Problem {

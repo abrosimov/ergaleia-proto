@@ -1,7 +1,9 @@
-# The catalogue of vendor schema revisions: for each exact vendor application
+# The catalogue of vendor schema revisions: for each vendor application
 # version, the revision under proto/ergaleia/third_party/<vendor>/ that decodes
-# its logs, the messages a conversation decodes as, and the SHA-256 of the
-# executable the revision's descriptors were printed from.
+# its logs. An Antigravity entry also names the messages a conversation
+# decodes as and the SHA-256 of the executable its descriptors were printed
+# from. A Claude Code or Codex entry reads its version and every later one up
+# to the vendor's next entry.
 #
 # proto-file: ergaleia/schemacatalogue/v1/catalogue.proto
 # proto-message: ergaleia.schemacatalogue.v1.Catalogue
@@ -13,4 +15,18 @@ entries {
   step_message: "antigravity.v1_6_4.gemini_coder.Step"
   metadata_message: "antigravity.v1_6_4.exa.cortex_pb.CortexTrajectoryMetadata"
   source_sha256: "13582618a5470511c1fdecfb77f725757076785defb807e6803a06413e43f926"
+}
+
+entries {
+  vendor: "claude"
+  app_version: "2.1.132"
+  schema_revision: "v1"
+  later_versions: true
+}
+
+entries {
+  vendor: "codex"
+  app_version: "0.162.1"
+  schema_revision: "v1"
+  later_versions: true
 }

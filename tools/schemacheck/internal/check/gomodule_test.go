@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -12,11 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/modfile"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
-	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/abrosimov/ergaleia-proto/tools/schemacheck/internal/check"
 )
@@ -25,10 +22,6 @@ const (
 	moduleBase     = "github.com/abrosimov/ergaleia-proto"
 	protobufPath   = "google.golang.org/protobuf"
 	antigravityDir = "ergaleia/third_party/antigravity"
-	revisionOne    = antigravityDir + "/v1_6_4"
-	revisionTwo    = antigravityDir + "/v2_0_0"
-	timestampPath  = "google/protobuf/timestamp.proto"
-	excludedPath   = "proto/ergaleia/third_party/antigravity"
 	toolModName    = "go.mod of schemacheck"
 	templateName   = "buf.gen.go.yaml"
 )
@@ -70,24 +63,55 @@ func TestModulePath(t *testing.T) {
 	}
 }
 
+type templateOverride struct {
+	FileOption string `yaml:"file_option"`
+	Path       string `yaml:"path"`
+	Value      string `yaml:"value"`
+}
+
+type templateInput struct {
+	Directory    string   `yaml:"directory"`
+	ExcludePaths []string `yaml:"exclude_paths"`
+}
+
+type templatePlugin struct {
+	Remote string    `yaml:"remote"`
+	Out    string    `yaml:"out"`
+	Opt    yaml.Node `yaml:"opt"`
+}
+
 type generationTemplate struct {
 	Version string `yaml:"version"`
 	Managed struct {
-		Enabled  bool `yaml:"enabled"`
-		Override []struct {
-			FileOption string `yaml:"file_option"`
-			Value      string `yaml:"value"`
-		} `yaml:"override"`
+		Enabled  bool               `yaml:"enabled"`
+		Override []templateOverride `yaml:"override"`
 	} `yaml:"managed"`
-	Plugins []struct {
-		Remote string   `yaml:"remote"`
-		Out    string   `yaml:"out"`
-		Opt    []string `yaml:"opt"`
-	} `yaml:"plugins"`
-	Inputs []struct {
-		Directory    string   `yaml:"directory"`
-		ExcludePaths []string `yaml:"exclude_paths"`
-	} `yaml:"inputs"`
+	Plugins []templatePlugin `yaml:"plugins"`
+	Inputs  []templateInput  `yaml:"inputs"`
+}
+
+type optForm struct {
+	list   bool
+	values []string
+}
+
+func (p templatePlugin) opt(t *testing.T) (optForm, bool) {
+	t.Helper()
+	switch p.Opt.Kind {
+	case 0:
+		return optForm{}, false
+	case yaml.ScalarNode:
+		return optForm{values: []string{p.Opt.Value}}, true
+	case yaml.SequenceNode:
+		form := optForm{list: true}
+		for _, item := range p.Opt.Content {
+			form.values = append(form.values, item.Value)
+		}
+		return form, true
+	default:
+		t.Fatalf("opt of plugin %q has kind %v", p.Remote, p.Opt.Kind)
+		return optForm{}, false
+	}
 }
 
 func decodeTemplate(t *testing.T, data []byte) generationTemplate {
@@ -112,14 +136,20 @@ func goTemplateOf(data, version, out string) ([]byte, []check.Problem) {
 	return check.GoTemplate(check.File{Name: templateName, Data: []byte(data)}, version, out)
 }
 
-func requireOneProblem(t *testing.T, got []check.Problem, where, what string) {
+func repositoryGoTemplate(t *testing.T, version, out string) []byte {
 	t.Helper()
-	if len(got) != 1 {
-		t.Fatalf("got %d problems, want 1\n%s", len(got), formatProblems(got))
-	}
-	if got[0].Where != where || !strings.Contains(got[0].What, what) {
-		t.Errorf("problem = %q, want Where %q and What containing %q", got[0].String(), where, what)
-	}
+	got, problems := check.GoTemplate(check.File{Name: templateName, Data: repositoryTemplate(t)}, version, out)
+	requireNoProblems(t, problems)
+	return got
+}
+
+func templateWithPlugins(plugins string) string {
+	return "version: v2\nmanaged:\n  override:\n    - file_option: go_package_prefix\n      value: example.com/old\nplugins:\n" + plugins
+}
+
+func templateWithOverrides(overrides string) string {
+	return "version: v2\nmanaged:\n  override:\n    - file_option: go_package_prefix\n      value: example.com/old\n" +
+		overrides + "plugins:\n  - remote: r\n    out: .\n"
 }
 
 func requireProblemsInAnyOrder(t *testing.T, got []check.Problem, want ...string) {
@@ -135,28 +165,29 @@ func requireProblemsInAnyOrder(t *testing.T, got []check.Problem, want ...string
 }
 
 func TestGoTemplate(t *testing.T) {
-	t.Run("the repository template at v0.4.0 keeps the prefix and sets only out", func(t *testing.T) {
-		source := repositoryTemplate(t)
-		before := decodeTemplate(t, source)
+	t.Run("the repository template at v0.4.0 changes only out and keeps its overrides and inputs", func(t *testing.T) {
+		before := decodeTemplate(t, repositoryTemplate(t))
 
-		got, problems := check.GoTemplate(check.File{Name: templateName, Data: source}, "v0.4.0", "X")
+		after := decodeTemplate(t, repositoryGoTemplate(t, "v0.4.0", "X"))
 
-		requireNoProblems(t, problems)
-		after := decodeTemplate(t, got)
-		if len(after.Managed.Override) != 1 || after.Managed.Override[0].FileOption != "go_package_prefix" ||
-			after.Managed.Override[0].Value != moduleBase || before.Managed.Override[0].Value != moduleBase {
-			t.Errorf("managed.override = %+v, want go_package_prefix %q", after.Managed.Override, moduleBase)
+		if len(before.Managed.Override) < 2 || before.Managed.Override[0].FileOption != "go_package_prefix" || before.Managed.Override[0].Value != moduleBase {
+			t.Fatalf("precondition: the template's overrides = %+v, want go_package_prefix %q and go_package overrides", before.Managed.Override, moduleBase)
+		}
+		if !slices.Equal(after.Managed.Override, before.Managed.Override) {
+			t.Errorf("managed.override = %+v, want the template's %+v", after.Managed.Override, before.Managed.Override)
 		}
 		if len(after.Plugins) != len(before.Plugins) || len(after.Plugins) == 0 {
 			t.Fatalf("plugins = %+v, want the %d of the template", after.Plugins, len(before.Plugins))
 		}
 		for i, p := range after.Plugins {
-			if p.Out != "X" || p.Remote != before.Plugins[i].Remote || !slices.Equal(p.Opt, before.Plugins[i].Opt) {
+			beforeOpt, _ := before.Plugins[i].opt(t)
+			afterOpt, _ := p.opt(t)
+			if p.Out != "X" || p.Remote != before.Plugins[i].Remote || !reflect.DeepEqual(afterOpt, beforeOpt) {
 				t.Errorf("plugin %d = %+v, want only out changed from %+v", i+1, p, before.Plugins[i])
 			}
 		}
-		if len(after.Inputs) != 1 || after.Inputs[0].Directory != "proto" || !slices.Equal(after.Inputs[0].ExcludePaths, []string{excludedPath}) {
-			t.Errorf("inputs = %+v, want proto excluding %s exactly once", after.Inputs, excludedPath)
+		if !reflect.DeepEqual(after.Inputs, before.Inputs) || len(after.Inputs) != 1 || after.Inputs[0].Directory != "proto" {
+			t.Errorf("inputs = %+v, want the template's %+v", after.Inputs, before.Inputs)
 		}
 		if after.Version != "v2" || !after.Managed.Enabled {
 			t.Errorf("version = %q, managed.enabled = %v", after.Version, after.Managed.Enabled)
@@ -164,35 +195,72 @@ func TestGoTemplate(t *testing.T) {
 	})
 
 	t.Run("the repository template keeps its comments", func(t *testing.T) {
-		got, problems := check.GoTemplate(check.File{Name: templateName, Data: repositoryTemplate(t)}, "v0.4.0", "X")
+		got := repositoryGoTemplate(t, "v0.4.0", "X")
 
-		requireNoProblems(t, problems)
-		for _, comment := range []string{"# No .proto file declares go_package", "# Go generated from the Antigravity revisions does not compile"} {
+		for _, comment := range []string{"# No .proto file declares go_package", "# The Antigravity revision's vendor paths cannot be Go packages"} {
 			if !strings.Contains(string(got), comment) {
 				t.Errorf("output lacks the comment %q:\n%s", comment, got)
 			}
 		}
 	})
 
-	t.Run("a major of 2 or more suffixes the prefix", func(t *testing.T) {
+	t.Run("a major of 2 or more suffixes the prefix, every go_package override and module=", func(t *testing.T) {
+		before := decodeTemplate(t, repositoryTemplate(t))
 		tests := map[string]string{
-			"v0.4.0":  moduleBase,
-			"v1.0.0":  moduleBase,
-			"v2.0.0":  moduleBase + "/v2",
-			"v3.1.0":  moduleBase + "/v3",
-			"v12.0.1": moduleBase + "/v12",
+			"v0.4.0": moduleBase,
+			"v2.0.0": moduleBase + "/v2",
 		}
 		for version, want := range tests {
-			got, problems := check.GoTemplate(check.File{Name: templateName, Data: repositoryTemplate(t)}, version, "X")
+			t.Run(version, func(t *testing.T) {
+				after := decodeTemplate(t, repositoryGoTemplate(t, version, "X"))
+
+				var goPackages int
+				for i, o := range after.Managed.Override {
+					released := before.Managed.Override[i]
+					switch o.FileOption {
+					case "go_package_prefix":
+						if o.Value != want {
+							t.Errorf("go_package_prefix = %q, want %q", o.Value, want)
+						}
+					case "go_package":
+						goPackages++
+						if wantValue := want + strings.TrimPrefix(released.Value, moduleBase); o.Value != wantValue || o.Path != released.Path {
+							t.Errorf("go_package override of %s = %q, want %q at path %s", o.Path, o.Value, wantValue, released.Path)
+						}
+					}
+				}
+				if goPackages == 0 {
+					t.Fatal("the template has no go_package override to rewrite")
+				}
+				for i, p := range after.Plugins {
+					if got, _ := p.opt(t); !got.list || !slices.Equal(got.values, []string{"module=" + want}) {
+						t.Errorf("plugin %d opt = %+v, want the list [module=%s]", i+1, got, want)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("the output of one major is read as input for another", func(t *testing.T) {
+		for _, tt := range []struct{ from, to string }{
+			{"v2.0.0", "v2.0.0"},
+			{"v0.4.0", "v0.4.0"},
+			{"v2.0.0", "v3.0.0"},
+			{"v2.0.0", "v0.4.0"},
+			{"v0.4.0", "v12.0.0"},
+		} {
+			intermediate := repositoryGoTemplate(t, tt.from, "X")
+
+			got, problems := check.GoTemplate(check.File{Name: templateName, Data: intermediate}, tt.to, "X")
 
 			requireNoProblems(t, problems)
-			if prefix := decodeTemplate(t, got).Managed.Override[0].Value; prefix != want {
-				t.Errorf("%s: go_package_prefix = %q, want %q", version, prefix, want)
+			if want := repositoryGoTemplate(t, tt.to, "X"); !bytes.Equal(got, want) {
+				t.Errorf("%s then %s differs from %s alone:\n%s\nwant:\n%s", tt.from, tt.to, tt.to, got, want)
 			}
 		}
 	})
 
-	t.Run("every plugin gets out and every go_package_prefix override the prefix", func(t *testing.T) {
+	t.Run("every plugin gets out, go_package_prefix and go_package overrides move, and module= follows", func(t *testing.T) {
 		got, problems := goTemplateOf(`version: v2
 managed:
   enabled: true
@@ -201,11 +269,16 @@ managed:
       value: com.example
     - file_option: go_package_prefix
       value: example.com/old
+    - file_option: go_package
+      path: a/b.proto
+      value: github.com/abrosimov/ergaleia-proto/a/b
     - file_option: go_package_prefix
       value: example.com/older
 plugins:
   - remote: buf.build/protocolbuffers/go
     out: first
+    opt:
+      - module=github.com/abrosimov/ergaleia-proto
   - local: protoc-gen-other
     out: second
 inputs:
@@ -214,7 +287,7 @@ inputs:
 
 		requireNoProblems(t, problems)
 		tmpl := decodeTemplate(t, got)
-		wantValues := []string{"com.example", moduleBase + "/v2", moduleBase + "/v2"}
+		wantValues := []string{"com.example", moduleBase + "/v2", moduleBase + "/v2/a/b", moduleBase + "/v2"}
 		for i, o := range tmpl.Managed.Override {
 			if o.Value != wantValues[i] {
 				t.Errorf("override %d (%s) = %q, want %q", i+1, o.FileOption, o.Value, wantValues[i])
@@ -225,76 +298,131 @@ inputs:
 				t.Errorf("plugin %d out = %q, want gen", i+1, p.Out)
 			}
 		}
-	})
-
-	t.Run("a template without inputs gets the root directory with the exclusion", func(t *testing.T) {
-		got, problems := goTemplateOf(`version: v2
-managed:
-  override:
-    - file_option: go_package_prefix
-      value: example.com/old
-plugins:
-  - remote: buf.build/protocolbuffers/go
-    out: .
-`, "v0.4.0", "X")
-
-		requireNoProblems(t, problems)
-		inputs := decodeTemplate(t, got).Inputs
-		if len(inputs) != 1 || inputs[0].Directory != "." || !slices.Equal(inputs[0].ExcludePaths, []string{excludedPath}) {
-			t.Errorf("inputs = %+v, want directory . excluding %s", inputs, excludedPath)
+		if opt, _ := tmpl.Plugins[0].opt(t); !slices.Equal(opt.values, []string{"module=" + moduleBase + "/v2"}) {
+			t.Errorf("plugin 1 opt = %+v, want module= at /v2", opt)
+		}
+		if _, has := tmpl.Plugins[1].opt(t); has {
+			t.Errorf("plugin 2 gained an opt: %+v", tmpl.Plugins[1].Opt)
 		}
 	})
 
-	t.Run("an input lacking the exclusion gets it appended and the others are kept", func(t *testing.T) {
-		got, problems := goTemplateOf(`version: v2
-managed:
-  override:
-    - file_option: go_package_prefix
-      value: example.com/old
-plugins:
-  - remote: buf.build/protocolbuffers/go
-    out: .
-inputs:
-  - directory: a
-    exclude_paths:
-      - a/keep
-  - directory: b
-  - directory: c
-    exclude_paths:
-      - `+excludedPath+`
-      - c/keep
-`, "v0.4.0", "X")
-
-		requireNoProblems(t, problems)
-		inputs := decodeTemplate(t, got).Inputs
-		want := [][]string{{"a/keep", excludedPath}, {excludedPath}, {excludedPath, "c/keep"}}
-		if len(inputs) != 3 {
-			t.Fatalf("inputs = %+v, want 3", inputs)
+	t.Run("a go_package override is rewritten whatever form its path takes", func(t *testing.T) {
+		tests := []struct{ name, value, version, want string }{
+			{"the module root itself", moduleBase, "v2.0.0", moduleBase + "/v2"},
+			{"a package below the root", moduleBase + "/x/y", "v3.0.0", moduleBase + "/v3/x/y"},
+			{"a package already below another major", moduleBase + "/v2/x/y", "v3.0.0", moduleBase + "/v3/x/y"},
+			{"the root with a major suffix", moduleBase + "/v2", "v0.4.0", moduleBase},
+			{"a v1 directory is a package directory, not a major", moduleBase + "/v1/x", "v2.0.0", moduleBase + "/v2/v1/x"},
+			{"a v-prefixed directory that is not a major", moduleBase + "/v2x/y", "v2.0.0", moduleBase + "/v2/v2x/y"},
+			{"directory names that only contain dots", moduleBase + "/a..b/..x/y.z", "v2.0.0", moduleBase + "/v2/a..b/..x/y.z"},
 		}
-		for i, input := range inputs {
-			if !slices.Equal(input.ExcludePaths, want[i]) {
-				t.Errorf("input %d (%s) exclude_paths = %v, want %v", i+1, input.Directory, input.ExcludePaths, want[i])
-			}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				got, problems := goTemplateOf(templateWithOverrides("    - file_option: go_package\n      path: a.proto\n      value: "+tt.value+"\n"), tt.version, "X")
+
+				requireNoProblems(t, problems)
+				if o := decodeTemplate(t, got).Managed.Override[1]; o.Value != tt.want {
+					t.Errorf("value = %q, want %q", o.Value, tt.want)
+				}
+			})
 		}
 	})
 
-	t.Run("feeding the output back changes nothing", func(t *testing.T) {
-		first, problems := check.GoTemplate(check.File{Name: templateName, Data: repositoryTemplate(t)}, "v2.3.0", "X")
-		requireNoProblems(t, problems)
+	t.Run("a go_package override outside the module is refused and no template is returned", func(t *testing.T) {
+		tests := []struct{ name, value string }{
+			{"another host", "example.com/x"},
+			{"a module whose name continues the module's", moduleBase + "-other/x"},
+			{"the module with a trailing slash", moduleBase + "/"},
+			{"a dot-dot segment leaving the module", moduleBase + "/../x"},
+			{"a dot segment", moduleBase + "/ergaleia/./x"},
+			{"an empty segment between packages", moduleBase + "/a//b"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				got, problems := goTemplateOf(templateWithOverrides("    - file_option: go_package\n      path: a.proto\n      value: \""+tt.value+"\"\n"), "v2.0.0", "X")
 
-		second, problems := check.GoTemplate(check.File{Name: templateName, Data: first}, "v2.3.0", "X")
+				requireOneProblem(t, problems, templateName, `managed.override go_package "`+tt.value+`" is not a package of `+moduleBase)
+				if got != nil {
+					t.Errorf("returned %q alongside a problem", got)
+				}
+			})
+		}
+	})
 
-		requireNoProblems(t, problems)
-		if !bytes.Equal(first, second) {
-			t.Errorf("second pass differs:\nfirst:\n%s\nsecond:\n%s", first, second)
+	t.Run("one go_package override outside the module refuses the template although others are fine", func(t *testing.T) {
+		got, problems := goTemplateOf(templateWithOverrides(
+			"    - file_option: go_package\n      path: a.proto\n      value: "+moduleBase+"/a\n"+
+				"    - file_option: go_package\n      path: b.proto\n      value: example.com/b\n",
+		), "v2.0.0", "X")
+
+		requireOneProblem(t, problems, templateName, `"example.com/b" is not a package of `+moduleBase)
+		if got != nil {
+			t.Errorf("returned %q alongside a problem", got)
+		}
+	})
+
+	t.Run("module= is rewritten and the rest of opt is kept", func(t *testing.T) {
+		const newModule = moduleBase + "/v2"
+		tests := []struct {
+			name string
+			opt  string
+			want optForm
+		}{
+			{"a string that is only module=", " module=" + moduleBase, optForm{values: []string{"module=" + newModule}}},
+			{"module= between other options", " a=b,module=old,c=d", optForm{values: []string{"a=b,module=" + newModule + ",c=d"}}},
+			{"a list", "\n      - Mfoo=bar\n      - module=old\n      - paths=import", optForm{list: true, values: []string{"Mfoo=bar", "module=" + newModule, "paths=import"}}},
+			{"a string without module=", " paths=import", optForm{values: []string{"paths=import"}}},
+			{"look-alikes of module=", " xmodule=old,a=module=old,module", optForm{values: []string{"xmodule=old,a=module=old,module"}}},
+			{"an empty list", " []", optForm{list: true}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				got, problems := goTemplateOf(templateWithPlugins("  - remote: r\n    out: old\n    opt:"+tt.opt+"\n"), "v2.0.0", "X")
+
+				requireNoProblems(t, problems)
+				plugin := decodeTemplate(t, got).Plugins[0]
+				opt, has := plugin.opt(t)
+				if !has || opt.list != tt.want.list || !slices.Equal(opt.values, tt.want.values) {
+					t.Errorf("opt = %+v (present %v), want %+v", opt, has, tt.want)
+				}
+				if plugin.Out != "X" || plugin.Remote != "r" {
+					t.Errorf("plugin = %+v, want out X and remote r", plugin)
+				}
+			})
+		}
+	})
+
+	t.Run("inputs are neither read nor written", func(t *testing.T) {
+		const head = "version: v2\nmanaged:\n  override:\n    - file_option: go_package_prefix\n      value: example.com/old\nplugins:\n  - remote: r\n    out: .\n"
+		tests := []struct {
+			name     string
+			inputs   string
+			contains string
+			absent   string
+		}{
+			{"none", "", "", "inputs"},
+			{"without the Antigravity exclusion", "inputs:\n  - directory: proto\n", "directory: proto\n", "exclude_paths"},
+			{"with their own exclusions", "inputs:\n  - directory: a\n    exclude_paths:\n      - a/keep\n", "exclude_paths:\n      - a/keep\n", ""},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				got, problems := goTemplateOf(head+tt.inputs, "v0.4.0", "X")
+
+				requireNoProblems(t, problems)
+				if tt.contains != "" && !strings.Contains(string(got), tt.contains) {
+					t.Errorf("output lacks %q:\n%s", tt.contains, got)
+				}
+				if tt.absent != "" && strings.Contains(string(got), tt.absent) {
+					t.Errorf("output holds %q:\n%s", tt.absent, got)
+				}
+			})
 		}
 	})
 
 	t.Run("an out that is not a plain YAML scalar survives as the same string", func(t *testing.T) {
 		for _, out := range []string{"a: b #c", "- x", "", "'quoted'", "multi\nline", "true", "123"} {
-			got, problems := check.GoTemplate(check.File{Name: templateName, Data: repositoryTemplate(t)}, "v0.4.0", out)
+			got := repositoryGoTemplate(t, "v0.4.0", out)
 
-			requireNoProblems(t, problems)
 			if gotOut := decodeTemplate(t, got).Plugins[0].Out; gotOut != out {
 				t.Errorf("out %q came back as %q", out, gotOut)
 			}
@@ -365,14 +493,35 @@ inputs:
 				versionV2 + "managed:\n  override:\n    - file_option: go_package_prefix\n      value: x\nplugins:\n  - remote: r\n    out: [a]\n",
 				"plugin 1 has no scalar out",
 			},
-			{"inputs empty", strings.TrimSuffix(versionV2+valid, "inputs:\n  - directory: proto\n") + "inputs: []\n", "inputs is not a non-empty list"},
-			{"inputs a scalar", strings.TrimSuffix(versionV2+valid, "inputs:\n  - directory: proto\n") + "inputs: proto\n", "inputs is not a non-empty list"},
-			{"inputs null", strings.TrimSuffix(versionV2+valid, "inputs:\n  - directory: proto\n") + "inputs:\n", "inputs is not a non-empty list"},
-			{"an input that is a scalar", strings.TrimSuffix(versionV2+valid, "  - directory: proto\n") + "  - proto\n", "input 1 is not a mapping"},
 			{
-				"exclude_paths that is a scalar",
-				strings.TrimSuffix(versionV2+valid, "\n") + "\n    exclude_paths: proto/x\n",
-				"input 1: exclude_paths is not a list",
+				"a go_package without a value",
+				templateWithOverrides("    - file_option: go_package\n      path: a.proto\n"),
+				"managed.override go_package has no scalar value",
+			},
+			{
+				"a go_package whose value is a list",
+				templateWithOverrides("    - file_option: go_package\n      path: a.proto\n      value: [a]\n"),
+				"managed.override go_package has no scalar value",
+			},
+			{
+				"an opt that is a mapping",
+				templateWithPlugins("  - remote: r\n    out: .\n    opt:\n      module: old\n"),
+				"plugin 1: opt is neither a string nor a list of strings",
+			},
+			{
+				"an opt list holding a mapping",
+				templateWithPlugins("  - remote: r\n    out: .\n    opt:\n      - module=old\n      - module: old\n"),
+				"plugin 1: opt is neither a string nor a list of strings",
+			},
+			{
+				"an opt list holding a list",
+				templateWithPlugins("  - remote: r\n    out: .\n    opt:\n      - [module=old]\n"),
+				"plugin 1: opt is neither a string nor a list of strings",
+			},
+			{
+				"the opt of the second plugin is a mapping",
+				templateWithPlugins("  - remote: r\n    out: .\n    opt: module=old\n  - remote: s\n    out: .\n    opt:\n      module: old\n"),
+				"plugin 2: opt is neither a string nor a list of strings",
 			},
 			{"a top-level list", "- version: v2\n", "is not a YAML mapping"},
 			{"an empty file", "", "is not a YAML mapping"},
@@ -408,81 +557,6 @@ func gmCatalogueText() string {
 		catalogueText(validEntry()) + "\n\n"
 }
 
-func messageField(name string, number int32, typeName string) *descriptorpb.FieldDescriptorProto {
-	return &descriptorpb.FieldDescriptorProto{
-		Name:     proto.String(name),
-		Number:   proto.Int32(number),
-		Label:    descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
-		Type:     descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum(),
-		TypeName: proto.String(typeName),
-	}
-}
-
-func timestampFile() *descriptorpb.FileDescriptorProto {
-	return protodesc.ToFileDescriptorProto(timestamppb.File_google_protobuf_timestamp_proto)
-}
-
-// revisionFiles returns a step.proto that imports third_party/types.proto, which imports the
-// well-known timestamp.
-func revisionFiles(dir, pkg string) (step, types *descriptorpb.FileDescriptorProto) {
-	types = protoFile(dir+"/third_party/types.proto", pkg, message{"Types", []string{"id"}})
-	types.Dependency = []string{timestampPath}
-	types.MessageType[0].Field = append(types.MessageType[0].Field, messageField("at", 2, ".google.protobuf.Timestamp"))
-	step = protoFile(dir+"/step.proto", pkg, message{"Step", []string{"id"}}, message{"Metadata", []string{"id"}})
-	step.Dependency = []string{types.GetName()}
-	step.MessageType[0].Field = append(step.MessageType[0].Field, messageField("types", 2, "."+pkg+".Types"))
-	return step, types
-}
-
-func withSourceInfoAndUnknown(f *descriptorpb.FileDescriptorProto) *descriptorpb.FileDescriptorProto {
-	c := proto.CloneOf(f)
-	c.SourceCodeInfo = &descriptorpb.SourceCodeInfo{Location: []*descriptorpb.SourceCodeInfo_Location{{Path: []int32{4, 0}, Span: []int32{0, 0, 1}}}}
-	c.ProtoReflect().SetUnknown(protoreflect.RawFields(unknownVarint(8042, 1)))
-	return c
-}
-
-type moduleFixture struct {
-	inputs check.GoModuleInputs
-	plain  map[string]*descriptorpb.FileDescriptorProto
-}
-
-// newModuleFixture holds an image with the catalogue, two Antigravity revisions that share a
-// well-known dependency, and a transcript file outside both; the dependents are listed before
-// their dependencies, and every file carries source info and an unknown field.
-func newModuleFixture(t *testing.T) moduleFixture {
-	t.Helper()
-	step1, types1 := revisionFiles(revisionOne, "antigravity.v1_6_4")
-	step2, types2 := revisionFiles(revisionTwo, "antigravity.v2_0_0")
-	plain := map[string]*descriptorpb.FileDescriptorProto{}
-	var decorated []*descriptorpb.FileDescriptorProto
-	for _, f := range []*descriptorpb.FileDescriptorProto{
-		catalogueFile(),
-		step1, types1, step2, types2,
-		protoFile("ergaleia/transcript/v1/transcript.proto", "ergaleia.transcript.v1", message{"Transcript", []string{"id"}}),
-		timestampFile(),
-	} {
-		plain[f.GetName()] = f
-		decorated = append(decorated, withSourceInfoAndUnknown(f))
-	}
-	return moduleFixture{
-		plain: plain,
-		inputs: check.GoModuleInputs{
-			Version: "v0.4.0",
-			Generated: check.Dir{Name: "generated", FS: tree(map[string]string{
-				"ergaleia/x/v1/x.pb.go":                       "package xv1\n",
-				"ergaleia/schemacatalogue/v1/catalogue.pb.go": "package schemacataloguev1\n",
-			})},
-			Sources: check.Dir{Name: "release/go", FS: tree(map[string]string{
-				"ergaleia/schemacatalogue/v1/load.go":           "package schemacataloguev1\n\n// Load\n",
-				"ergaleia/third_party/antigravity/revisions.go": "package antigravity\n",
-			})},
-			Image:     imageFile(t, "head.binpb", decorated...),
-			Catalogue: check.File{Name: "catalogue.txtpb", Data: []byte(gmCatalogueText())},
-			ToolGoMod: check.File{Name: toolModName, Data: []byte(toolGoMod)},
-		},
-	}
-}
-
 func filesByPath(files []check.File) map[string][]byte {
 	m := make(map[string][]byte, len(files))
 	for _, f := range files {
@@ -499,58 +573,40 @@ func namesOf(files []check.File) []string {
 	return names
 }
 
-func decodeSet(t *testing.T, data []byte) *descriptorpb.FileDescriptorSet {
+const (
+	generatedRevisionOne = antigravityDir + "/v1_6_4/gemini_coder/proto/trajectory.pb.go"
+	generatedRevisionTwo = antigravityDir + "/v2_0_0/step.pb.go"
+)
+
+type moduleFixture struct {
+	inputs check.GoModuleInputs
+}
+
+// newModuleFixture holds generated Go under two Antigravity revisions beside the other packages,
+// as buf generates it when no vendor tree is excluded.
+func newModuleFixture(t *testing.T) moduleFixture {
 	t.Helper()
-	var set descriptorpb.FileDescriptorSet
-	if err := proto.Unmarshal(data, &set); err != nil {
-		t.Fatalf("decoding a revision: %v", err)
+	return moduleFixture{
+		inputs: check.GoModuleInputs{
+			Version: "v0.4.0",
+			Generated: check.Dir{Name: "generated", FS: tree(map[string]string{
+				"ergaleia/x/v1/x.pb.go":                       "package xv1\n",
+				"ergaleia/schemacatalogue/v1/catalogue.pb.go": "package schemacataloguev1\n",
+				generatedRevisionOne:                          "package proto\n",
+				generatedRevisionTwo:                          "package v2_0_0\n",
+			})},
+			Sources: check.Dir{Name: "release/go", FS: tree(map[string]string{
+				"ergaleia/schemacatalogue/v1/load.go": "package schemacataloguev1\n\n// Load\n",
+			})},
+			Image:     imageFile(t, "head.binpb", catalogueFile(), vendorFile()),
+			Catalogue: check.File{Name: "catalogue.txtpb", Data: []byte(gmCatalogueText())},
+			ToolGoMod: check.File{Name: toolModName, Data: []byte(toolGoMod)},
+		},
 	}
-	return &set
-}
-
-func hasUnknown(m protoreflect.Message) bool {
-	if len(m.GetUnknown()) > 0 {
-		return true
-	}
-	found := false
-	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		switch {
-		case fd.IsList() && fd.Message() != nil:
-			l := v.List()
-			for i := range l.Len() {
-				found = found || hasUnknown(l.Get(i).Message())
-			}
-		case !fd.IsList() && !fd.IsMap() && fd.Message() != nil:
-			found = hasUnknown(v.Message())
-		}
-		return !found
-	})
-	return found
-}
-
-func requireDependenciesFirst(t *testing.T, set *descriptorpb.FileDescriptorSet) {
-	t.Helper()
-	seen := map[string]bool{}
-	for _, f := range set.GetFile() {
-		for _, dep := range f.GetDependency() {
-			if !seen[dep] {
-				t.Errorf("%s comes before its dependency %s", f.GetName(), dep)
-			}
-		}
-		seen[f.GetName()] = true
-	}
-}
-
-func fileNames(set *descriptorpb.FileDescriptorSet) []string {
-	var names []string
-	for _, f := range set.GetFile() {
-		names = append(names, f.GetName())
-	}
-	return names
 }
 
 func TestAssembleGoModule(t *testing.T) {
-	t.Run("every input is written at its path, sorted", func(t *testing.T) {
+	t.Run("every input is written at its path, sorted, with generated Go under the Antigravity directory", func(t *testing.T) {
 		fx := newModuleFixture(t)
 
 		files, problems := check.AssembleGoModule(fx.inputs)
@@ -560,9 +616,8 @@ func TestAssembleGoModule(t *testing.T) {
 			"ergaleia/schemacatalogue/v1/catalogue.pb.go",
 			"ergaleia/schemacatalogue/v1/catalogue.txtpb",
 			"ergaleia/schemacatalogue/v1/load.go",
-			"ergaleia/third_party/antigravity/revisions.go",
-			"ergaleia/third_party/antigravity/revisions/v1_6_4.binpb",
-			"ergaleia/third_party/antigravity/revisions/v2_0_0.binpb",
+			generatedRevisionOne,
+			generatedRevisionTwo,
 			"ergaleia/x/v1/x.pb.go",
 			"go.mod",
 		}
@@ -571,10 +626,11 @@ func TestAssembleGoModule(t *testing.T) {
 		}
 		byPath := filesByPath(files)
 		for path, want := range map[string]string{
-			"ergaleia/x/v1/x.pb.go":                         "package xv1\n",
-			"ergaleia/schemacatalogue/v1/catalogue.pb.go":   "package schemacataloguev1\n",
-			"ergaleia/schemacatalogue/v1/load.go":           "package schemacataloguev1\n\n// Load\n",
-			"ergaleia/third_party/antigravity/revisions.go": "package antigravity\n",
+			"ergaleia/x/v1/x.pb.go":                       "package xv1\n",
+			"ergaleia/schemacatalogue/v1/catalogue.pb.go": "package schemacataloguev1\n",
+			"ergaleia/schemacatalogue/v1/load.go":         "package schemacataloguev1\n\n// Load\n",
+			generatedRevisionOne:                          "package proto\n",
+			generatedRevisionTwo:                          "package v2_0_0\n",
 		} {
 			if string(byPath[path]) != want {
 				t.Errorf("%s = %q, want %q", path, byPath[path], want)
@@ -590,106 +646,6 @@ func TestAssembleGoModule(t *testing.T) {
 		requireNoProblems(t, problems)
 		if got := filesByPath(files)["ergaleia/schemacatalogue/v1/catalogue.txtpb"]; !bytes.Equal(got, fx.inputs.Catalogue.Data) {
 			t.Errorf("catalogue.txtpb = %q, want %q", got, fx.inputs.Catalogue.Data)
-		}
-	})
-
-	t.Run("each revision holds its own files and their dependencies, dependencies first", func(t *testing.T) {
-		fx := newModuleFixture(t)
-
-		files, problems := check.AssembleGoModule(fx.inputs)
-
-		requireNoProblems(t, problems)
-		byPath := filesByPath(files)
-		wantNames := map[string][]string{
-			"v1_6_4": {timestampPath, revisionOne + "/third_party/types.proto", revisionOne + "/step.proto"},
-			"v2_0_0": {timestampPath, revisionTwo + "/third_party/types.proto", revisionTwo + "/step.proto"},
-		}
-		for revision, want := range wantNames {
-			set := decodeSet(t, byPath[antigravityDir+"/revisions/"+revision+".binpb"])
-			if got := fileNames(set); !slices.Equal(got, want) {
-				t.Errorf("revision %s holds %v, want %v", revision, got, want)
-			}
-			requireDependenciesFirst(t, set)
-			if _, err := protodesc.NewFiles(set); err != nil {
-				t.Errorf("revision %s is not accepted by protodesc.NewFiles: %v", revision, err)
-			}
-			for _, f := range set.GetFile() {
-				if !proto.Equal(f, fx.plain[f.GetName()]) {
-					t.Errorf("revision %s: %s differs from the image's file without source info and unknown fields", revision, f.GetName())
-				}
-			}
-		}
-	})
-
-	t.Run("a revision carries no source info and no unknown fields although the image does", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		image := decodeSet(t, fx.inputs.Image.Data)
-		for _, f := range image.GetFile() {
-			if f.GetSourceCodeInfo() == nil || len(f.ProtoReflect().GetUnknown()) == 0 {
-				t.Fatalf("precondition: %s of the image lacks source info or an unknown field", f.GetName())
-			}
-		}
-
-		files, problems := check.AssembleGoModule(fx.inputs)
-
-		requireNoProblems(t, problems)
-		for _, revision := range []string{"v1_6_4", "v2_0_0"} {
-			set := decodeSet(t, filesByPath(files)[antigravityDir+"/revisions/"+revision+".binpb"])
-			for _, f := range set.GetFile() {
-				if f.SourceCodeInfo != nil {
-					t.Errorf("revision %s: %s keeps its source info", revision, f.GetName())
-				}
-				if hasUnknown(f.ProtoReflect()) {
-					t.Errorf("revision %s: %s keeps unknown fields", revision, f.GetName())
-				}
-			}
-		}
-	})
-
-	t.Run("an unknown field in message and field options is a custom option value and survives, a file-level one does not", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		messageOption := unknownVarint(50001, 7)
-		fieldOption := unknownVarint(50002, 9)
-		set := decodeSet(t, fx.inputs.Image.Data)
-		for _, f := range set.GetFile() {
-			if f.GetName() != revisionOne+"/step.proto" {
-				continue
-			}
-			f.MessageType[0].Options = &descriptorpb.MessageOptions{}
-			f.MessageType[0].Options.ProtoReflect().SetUnknown(protoreflect.RawFields(messageOption))
-			f.MessageType[0].Field[0].Options = &descriptorpb.FieldOptions{}
-			f.MessageType[0].Field[0].Options.ProtoReflect().SetUnknown(protoreflect.RawFields(fieldOption))
-			if len(f.ProtoReflect().GetUnknown()) == 0 {
-				t.Fatal("precondition: the file carries no file-level unknown field")
-			}
-		}
-		data, err := proto.Marshal(set)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fx.inputs.Image.Data = data
-
-		files, problems := check.AssembleGoModule(fx.inputs)
-
-		requireNoProblems(t, problems)
-		revision := decodeSet(t, filesByPath(files)[antigravityDir+"/revisions/v1_6_4.binpb"])
-		var step *descriptorpb.FileDescriptorProto
-		for _, f := range revision.GetFile() {
-			if f.GetName() == revisionOne+"/step.proto" {
-				step = f
-			}
-		}
-		if step == nil {
-			t.Fatalf("revision lacks step.proto: %v", fileNames(revision))
-		}
-		if got := step.GetMessageType()[0].GetOptions().ProtoReflect().GetUnknown(); !bytes.Equal(got, messageOption) {
-			t.Errorf("message options unknown = %v, want %v", got, messageOption)
-		}
-		if got := step.GetMessageType()[0].GetField()[0].GetOptions().ProtoReflect().GetUnknown(); !bytes.Equal(got, fieldOption) {
-			t.Errorf("field options unknown = %v, want %v", got, fieldOption)
-		}
-		if got := step.ProtoReflect().GetUnknown(); len(got) != 0 {
-			t.Errorf("file-level unknown = %v, want none", got)
 		}
 	})
 
@@ -725,11 +681,6 @@ func TestAssembleGoModule(t *testing.T) {
 				"below the catalogue",
 				nil, map[string]string{"ergaleia/schemacatalogue/v1/catalogue.txtpb/x": "below it"},
 				"ergaleia/schemacatalogue/v1/catalogue.txtpb/x", "lies below the file ergaleia/schemacatalogue/v1/catalogue.txtpb written by catalogue.txtpb",
-			},
-			{
-				"below a revision",
-				nil, map[string]string{"ergaleia/third_party/antigravity/revisions/v1_6_4.binpb/x": "below it"},
-				"ergaleia/third_party/antigravity/revisions/v1_6_4.binpb/x", "lies below the file ergaleia/third_party/antigravity/revisions/v1_6_4.binpb written by revision v1_6_4 of head.binpb",
 			},
 		}
 		for _, tt := range tests {
@@ -811,37 +762,6 @@ func TestAssembleGoModule(t *testing.T) {
 		}
 	})
 
-	t.Run("a directory named like the antigravity one but longer is not an Antigravity revision", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		fx.inputs.Generated = check.Dir{Name: "generated", FS: tree(map[string]string{
-			"ergaleia/third_party/antigravity_extra/x.pb.go": "package extra\n",
-			"ergaleia/third_party/antigravityx.go":           "package x\n",
-		})}
-		fx.plain["extra"] = protoFile("ergaleia/third_party/antigravity_extra/a.proto", "extra", message{"A", []string{"id"}})
-		set := decodeSet(t, fx.inputs.Image.Data)
-		set.File = append(set.File, fx.plain["extra"])
-		data, err := proto.Marshal(set)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fx.inputs.Image.Data = data
-
-		files, problems := check.AssembleGoModule(fx.inputs)
-
-		requireNoProblems(t, problems)
-		got := namesOf(files)
-		for _, want := range []string{"ergaleia/third_party/antigravity_extra/x.pb.go", "ergaleia/third_party/antigravityx.go"} {
-			if !slices.Contains(got, want) {
-				t.Errorf("files lack %s: %v", want, got)
-			}
-		}
-		for _, name := range got {
-			if strings.Contains(name, "revisions/") && !strings.HasSuffix(name, "/v1_6_4.binpb") && !strings.HasSuffix(name, "/v2_0_0.binpb") {
-				t.Errorf("unexpected revision file %s", name)
-			}
-		}
-	})
-
 	t.Run("an empty generated directory is accepted", func(t *testing.T) {
 		fx := newModuleFixture(t)
 		fx.inputs.Generated = check.Dir{Name: "generated", FS: fstest.MapFS{}}
@@ -854,32 +774,33 @@ func TestAssembleGoModule(t *testing.T) {
 		}
 	})
 
-	t.Run("generated Go under the Antigravity directory is refused naming the file and the exclusion", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		fx.inputs.Generated = check.Dir{Name: "generated", FS: tree(map[string]string{
-			"ergaleia/x/v1/x.pb.go":                           "package xv1\n",
-			"ergaleia/third_party/antigravity/v1_6_4/step.go": "package step\n",
-		})}
-
-		files, problems := check.AssembleGoModule(fx.inputs)
-
-		requireOneProblem(t, problems, "generated/ergaleia/third_party/antigravity/v1_6_4/step.go", "the generation template must exclude "+excludedPath)
-		if files != nil {
-			t.Errorf("returned %d files alongside a problem", len(files))
-		}
-	})
-
 	t.Run("a path written by both the sources and the generated tree is refused", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		fx.inputs.Generated = check.Dir{Name: "generated", FS: tree(map[string]string{
-			"ergaleia/schemacatalogue/v1/load.go": "package generated\n",
-		})}
+		tests := []struct {
+			name      string
+			generated map[string]string
+			sources   map[string]string
+			path      string
+		}{
+			{
+				"under the schema catalogue",
+				map[string]string{"ergaleia/schemacatalogue/v1/load.go": "package generated\n"},
+				map[string]string{"ergaleia/schemacatalogue/v1/load.go": "package source\n"},
+				"ergaleia/schemacatalogue/v1/load.go",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				fx := newModuleFixture(t)
+				fx.inputs.Generated = check.Dir{Name: "generated", FS: tree(tt.generated)}
+				fx.inputs.Sources = check.Dir{Name: "release/go", FS: tree(tt.sources)}
 
-		files, problems := check.AssembleGoModule(fx.inputs)
+				files, problems := check.AssembleGoModule(fx.inputs)
 
-		requireOneProblem(t, problems, "ergaleia/schemacatalogue/v1/load.go", "written by both generated and release/go")
-		if files != nil {
-			t.Errorf("returned %d files alongside a problem", len(files))
+				requireOneProblem(t, problems, tt.path, "written by both generated and release/go")
+				if files != nil {
+					t.Errorf("returned %d files alongside a problem", len(files))
+				}
+			})
 		}
 	})
 
@@ -901,12 +822,6 @@ func TestAssembleGoModule(t *testing.T) {
 				"catalogue.txtpb among the sources", "ergaleia/schemacatalogue/v1/catalogue.txtpb", "ergaleia/schemacatalogue/v1/catalogue.txtpb", "release/go and catalogue.txtpb",
 				func(fx *moduleFixture, p string) {
 					fx.inputs.Sources = check.Dir{Name: "release/go", FS: tree(map[string]string{p: "entries {}\n"})}
-				},
-			},
-			{
-				"a revision among the sources", "ergaleia/third_party/antigravity/revisions/v1_6_4.binpb", "ergaleia/third_party/antigravity/revisions/v1_6_4.binpb", "release/go and revision v1_6_4 of head.binpb",
-				func(fx *moduleFixture, p string) {
-					fx.inputs.Sources = check.Dir{Name: "release/go", FS: tree(map[string]string{p: "x"})}
 				},
 			},
 			{
@@ -958,54 +873,6 @@ func TestAssembleGoModule(t *testing.T) {
 		if files != nil {
 			t.Errorf("returned %d files alongside a problem", len(files))
 		}
-	})
-
-	t.Run("an image without Antigravity files holds no revision", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		fx.inputs.Image = imageFile(t, "head.binpb", catalogueFile(), timestampFile())
-
-		files, problems := check.AssembleGoModule(fx.inputs)
-
-		requireOneProblem(t, problems, "head.binpb", "holds no revision under "+antigravityDir)
-		if files != nil {
-			t.Errorf("returned %d files alongside a problem", len(files))
-		}
-	})
-
-	t.Run("a file directly inside the Antigravity directory", func(t *testing.T) {
-		stray := protoFile(antigravityDir+"/stray.proto", "stray", message{"Stray", []string{"id"}})
-		step, types := revisionFiles(revisionOne, "antigravity.v1_6_4")
-
-		t.Run("next to a valid revision", func(t *testing.T) {
-			fx := newModuleFixture(t)
-			fx.inputs.Image = imageFile(t, "head.binpb", catalogueFile(), timestampFile(), types, step, stray)
-
-			files, problems := check.AssembleGoModule(fx.inputs)
-
-			requireOneProblem(t, problems, "head.binpb", "file "+antigravityDir+"/stray.proto is not inside a revision directory of "+antigravityDir)
-			if files != nil {
-				t.Errorf("returned %d files alongside a problem", len(files))
-			}
-		})
-
-		t.Run("alone it is not also reported as holding no revision", func(t *testing.T) {
-			fx := newModuleFixture(t)
-			fx.inputs.Image = imageFile(t, "head.binpb", catalogueFile(), stray)
-
-			_, problems := check.AssembleGoModule(fx.inputs)
-
-			requireOneProblem(t, problems, "head.binpb", "not inside a revision directory")
-		})
-	})
-
-	t.Run("a revision directory that is not a single path segment", func(t *testing.T) {
-		fx := newModuleFixture(t)
-		odd := protoFile(antigravityDir+`/a\b/x.proto`, "odd", message{"X", []string{"id"}})
-		fx.inputs.Image = imageFile(t, "head.binpb", catalogueFile(), odd)
-
-		_, problems := check.AssembleGoModule(fx.inputs)
-
-		requireOneProblem(t, problems, "head.binpb", "is not inside a revision directory")
 	})
 
 	t.Run("an image that cannot be used", func(t *testing.T) {
@@ -1089,14 +956,14 @@ func TestAssembleGoModule(t *testing.T) {
 	t.Run("independent problems are all reported", func(t *testing.T) {
 		fx := newModuleFixture(t)
 		fx.inputs.ToolGoMod = check.File{Name: toolModName, Data: []byte("module m\n")}
-		fx.inputs.Generated = check.Dir{Name: "generated", FS: tree(map[string]string{revisionOne + "/step.go": "package s\n"})}
+		fx.inputs.Generated = check.Dir{Name: "generated", FS: tree(map[string]string{"ergaleia/schemacatalogue/v1/load.go": "package s\n"})}
 		fx.inputs.Catalogue = check.File{Name: "catalogue.txtpb", Data: []byte("bogus: 1\n")}
 
 		files, problems := check.AssembleGoModule(fx.inputs)
 
 		requireProblemsInAnyOrder(t, problems,
 			toolModName+": has no go directive",
-			"generated/"+revisionOne+"/step.go: generated Go for an Antigravity revision",
+			"ergaleia/schemacatalogue/v1/load.go: written by both generated and release/go",
 			"catalogue.txtpb: does not parse as",
 		)
 		if files != nil {

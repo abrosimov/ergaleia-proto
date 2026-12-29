@@ -13,9 +13,14 @@ import (
 const NoRelease = "none"
 
 var (
-	tagPattern          = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-	versionMajorPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\n$`)
+	tagPattern          *regexp.Regexp
+	versionMajorPattern *regexp.Regexp
 )
+
+func init() {
+	tagPattern = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+	versionMajorPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\n$`)
+}
 
 type Version struct {
 	Major int

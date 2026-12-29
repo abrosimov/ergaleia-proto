@@ -1,19 +1,25 @@
 version: v2
 # No .proto file declares go_package: managed mode derives it from the file's
-# directory under the prefix.
+# directory under the prefix, and the output path follows the Go package. The
+# last matching override wins, so the general prefix comes first.
 managed:
   enabled: true
   override:
     - file_option: go_package_prefix
       value: github.com/abrosimov/ergaleia-proto
+    # The Antigravity revision's vendor paths cannot be Go packages as they
+    # are: a directory named internal makes a Go internal package, and
+    # cortex_pb and chat_pb import each other through this one file.
+    - file_option: go_package
+      path: ergaleia/third_party/antigravity/v1_6_4/google/internal/cloud/code/v1internal
+      value: github.com/abrosimov/ergaleia-proto/ergaleia/third_party/antigravity/v1_6_4/google/cloudcode/v1internal
+    - file_option: go_package
+      path: ergaleia/third_party/antigravity/v1_6_4/third_party/jetski/cortex_pb/model_native_tool_type.proto
+      value: github.com/abrosimov/ergaleia-proto/ergaleia/third_party/antigravity/v1_6_4/third_party/jetski/cortex_pb/modelnativetooltype
 plugins:
   - remote: buf.build/protocolbuffers/go:v1.36.12
     out: .
     opt:
-      - paths=source_relative
-# Go generated from the Antigravity revisions does not compile; the release
-# module embeds their descriptors instead.
+      - module=github.com/abrosimov/ergaleia-proto
 inputs:
   - directory: proto
-    exclude_paths:
-      - proto/ergaleia/third_party/antigravity

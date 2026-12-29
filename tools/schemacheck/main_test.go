@@ -342,6 +342,23 @@ func TestRunCatalogue(t *testing.T) {
 			t.Errorf("stdout = %q, stderr = %q, want the problem on stderr only", got.stdout, got.stderr)
 		}
 	})
+
+	t.Run("a revision directory with no entry is found through the real file system", func(t *testing.T) {
+		f := newCatalogueFixture(t)
+		writeFile(t, f.protoRoot, "ergaleia/third_party/antigravity/v2/step.proto", []byte("x"))
+		writeFile(t, f.protoRoot, "ergaleia/third_party/gemini/NOTES.md", []byte("x"))
+
+		got := execute(f.args()...)
+
+		requireCode(t, got, 1)
+		want := f.protoRoot + "/ergaleia/third_party/antigravity/v2: revision directory has no entry in " + f.catalogue + "\n" +
+			f.protoRoot + "/ergaleia/third_party/gemini: vendor directory has no revision directory and no entry in " + f.catalogue + "\n"
+		requireProblemsOnStderr(t, got, want)
+		if got.stdout != "" {
+			t.Errorf("stdout = %q, want empty", got.stdout)
+		}
+	})
+
 }
 
 type frozenFixture struct {
@@ -676,7 +693,6 @@ func TestRunReleaseVersion(t *testing.T) {
 const (
 	repositoryTemplatePath = "../../buf.gen.go.yaml"
 	moduleBase             = "github.com/abrosimov/ergaleia-proto"
-	excludedPath           = "proto/ergaleia/third_party/antigravity"
 )
 
 func TestRunGoTemplate(t *testing.T) {
@@ -687,25 +703,17 @@ func TestRunGoTemplate(t *testing.T) {
 		if got.stderr != "" {
 			t.Errorf("stderr = %q, want empty", got.stderr)
 		}
-		for _, want := range []string{"    out: X\n", "value: " + moduleBase + "\n"} {
-			if !strings.Contains(got.stdout, want) {
-				t.Errorf("stdout lacks %q:\n%s", want, got.stdout)
-			}
-		}
-		if n := strings.Count(got.stdout, excludedPath); n != 1 {
-			t.Errorf("stdout names %s %d times, want once:\n%s", excludedPath, n, got.stdout)
-		}
 		if !strings.HasPrefix(got.stdout, "version: v2\n") {
 			t.Errorf("stdout does not start with the template: %q", got.stdout)
 		}
 	})
 
-	t.Run("a major of 3 suffixes the prefix", func(t *testing.T) {
+	t.Run("a major of 3 suffixes the prefix, every go_package override and module=", func(t *testing.T) {
 		got := execute("go-template", "--template", repositoryTemplatePath, "--version", "v3.1.0", "--out", "X")
 
 		requireCode(t, got, 0)
-		if !strings.Contains(got.stdout, "value: "+moduleBase+"/v3\n") {
-			t.Errorf("stdout lacks the /v3 prefix:\n%s", got.stdout)
+		if !strings.Contains(got.stdout, "value: "+moduleBase+"/v3\n") || !strings.Contains(got.stdout, "- module="+moduleBase+"/v3\n") {
+			t.Errorf("stdout lacks the /v3 prefix or module=:\n%s", got.stdout)
 		}
 	})
 
@@ -750,6 +758,8 @@ func TestRunGoTemplate(t *testing.T) {
 	})
 }
 
+const generatedAntigravityRevision = revisionDir + "/step/step.pb.go"
+
 type assembleFixture struct {
 	generated, image, catalogue, sources, out string
 }
@@ -759,11 +769,11 @@ func newAssembleFixture(t *testing.T) assembleFixture {
 	dir := t.TempDir()
 	return assembleFixture{
 		generated: writeTree(t, filepath.Join(dir, "generated"), map[string]string{
-			"ergaleia/x/v1/x.pb.go": "package xv1\n",
+			"ergaleia/x/v1/x.pb.go":      "package xv1\n",
+			generatedAntigravityRevision: "package step\n",
 		}),
 		sources: writeTree(t, filepath.Join(dir, "sources"), map[string]string{
-			"ergaleia/schemacatalogue/v1/load.go":           "package schemacataloguev1\n",
-			"ergaleia/third_party/antigravity/revisions.go": "package antigravity\n",
+			"ergaleia/schemacatalogue/v1/load.go": "package schemacataloguev1\n",
 		}),
 		image:     writeFile(t, dir, "head.binpb", imageBytes(t, catalogueProto(), vendorProto())),
 		catalogue: writeFile(t, dir, "catalogue.txtpb", []byte(validCatalogue)),
@@ -826,8 +836,7 @@ func TestRunAssembleGo(t *testing.T) {
 		wantNames := []string{
 			"ergaleia/schemacatalogue/v1/catalogue.txtpb",
 			"ergaleia/schemacatalogue/v1/load.go",
-			"ergaleia/third_party/antigravity/revisions.go",
-			"ergaleia/third_party/antigravity/revisions/v1_6_4.binpb",
+			generatedAntigravityRevision,
 			"ergaleia/x/v1/x.pb.go",
 			"go.mod",
 		}
@@ -837,15 +846,9 @@ func TestRunAssembleGo(t *testing.T) {
 		if tree["ergaleia/schemacatalogue/v1/catalogue.txtpb"] != validCatalogue {
 			t.Errorf("catalogue.txtpb = %q, want the catalogue as given", tree["ergaleia/schemacatalogue/v1/catalogue.txtpb"])
 		}
-		if tree["ergaleia/x/v1/x.pb.go"] != "package xv1\n" || tree["ergaleia/third_party/antigravity/revisions.go"] != "package antigravity\n" {
+		if tree["ergaleia/x/v1/x.pb.go"] != "package xv1\n" || tree[generatedAntigravityRevision] != "package step\n" ||
+			tree["ergaleia/schemacatalogue/v1/load.go"] != "package schemacataloguev1\n" {
 			t.Errorf("generated or hand-written files were altered: %q", tree)
-		}
-		var set descriptorpb.FileDescriptorSet
-		if err := proto.Unmarshal([]byte(tree["ergaleia/third_party/antigravity/revisions/v1_6_4.binpb"]), &set); err != nil {
-			t.Fatalf("the revision is not a FileDescriptorSet: %v", err)
-		}
-		if len(set.GetFile()) != 1 || set.GetFile()[0].GetName() != revisionDir+"/step.proto" {
-			t.Errorf("revision holds %v, want only %s/step.proto", set.GetFile(), revisionDir)
 		}
 	})
 
@@ -1019,19 +1022,6 @@ func TestRunAssembleGo(t *testing.T) {
 		requireCode(t, got, 1)
 		if got.stdout != "" || !strings.HasPrefix(got.stderr, "version: ") || strings.Count(got.stderr, "\n") != 1 {
 			t.Errorf("stdout = %q, stderr = %q, want one problem line naming the version on stderr only", got.stdout, got.stderr)
-		}
-		requireNothingWritten(t, f.out)
-	})
-
-	t.Run("generated Go for an Antigravity revision writes nothing", func(t *testing.T) {
-		f := newAssembleFixture(t)
-		writeFile(t, f.generated, revisionDir+"/step.pb.go", []byte("package step\n"))
-
-		got := execute(f.args()...)
-
-		requireCode(t, got, 1)
-		if want := f.generated + "/" + revisionDir + "/step.pb.go: generated Go for an Antigravity revision"; got.stdout != "" || !strings.Contains(got.stderr, want) {
-			t.Errorf("stdout = %q, stderr = %q, want stderr only, containing %q", got.stdout, got.stderr, want)
 		}
 		requireNothingWritten(t, f.out)
 	})

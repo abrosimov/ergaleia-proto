@@ -6,8 +6,8 @@ package generated from them.
 | Path | Holds |
 |---|---|
 | `proto/ergaleia/transcript/` | The transcript contract (the Envelope) |
-| `proto/ergaleia/third_party/<vendor>/` | The vendors' log formats; one directory per released Antigravity schema revision, never edited once released |
-| `proto/ergaleia/schemacatalogue/`, `catalogue/catalogue.txtpb` | The catalogue mapping each vendor version to the schema revision that decodes its logs |
+| `proto/ergaleia/third_party/<vendor>/` | The vendors' log formats; one directory per schema revision, never edited once released |
+| `proto/ergaleia/schemacatalogue/`, `catalogue/catalogue.txtpb` | The catalogue mapping each vendor version to the schema revision that decodes its logs; every revision directory has an entry |
 | `proto/ergaleia/agenttools/`, `proto/ergaleia/logformat/` | Agent tool and log record messages |
 | `tools/schemacheck/` | The checks CI runs on the schemas and the catalogue, and the release's version computation and Go module assembly |
 | `release/_go/` | Hand-written Go sources the release adds to the generated module; the go command skips a directory whose name starts with `_`, so the copy left in the tagged tree builds nothing |
@@ -24,8 +24,10 @@ Every merge to `master` that changes the schemas or the catalogue is released by
 last tag `vX.Y.Z`:
 
 - a new vendor schema revision, catalogue entry, field or package is a minor release;
-- a change to comments only, or to how the code is generated (the `buf.gen.*.yaml` templates,
-  `release/_go`, `python/`, `tools/schemacheck`), is a patch release;
+- a change to comments only is a patch release;
+- a change to how the code is generated (the `buf.gen.*.yaml` templates, `release/_go`,
+  `python/`, `tools/schemacheck`) is not released on its own and ships with the next schema or
+  catalogue change;
 - a removal is a major release, and is accepted only when the pull request raises `VERSION_MAJOR`
   above the last tag's major version. Without that, `buf breaking` against the last tag must pass.
   With it, `buf breaking` still runs with only its deletion rules lifted, so renumbering a field or

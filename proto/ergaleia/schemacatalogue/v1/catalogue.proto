@@ -1,5 +1,5 @@
 // The catalogue of vendor schema revisions: which revision decodes the logs
-// written by each exact version of a vendor's application.
+// written by each version of a vendor's application.
 //
 // Wire format: text format, one Catalogue per file (catalogue/catalogue.txtpb).
 
@@ -17,16 +17,23 @@ message Catalogue {
 message Entry {
   // The vendor, as named under proto/ergaleia/third_party/, e.g. "antigravity".
   string vendor = 1;
-  // The exact application version, e.g. "1.6.4".
+  // The application version, e.g. "1.6.4": the only one the revision reads,
+  // or with later_versions the first.
   string app_version = 2;
   // The revision directory under proto/ergaleia/third_party/<vendor>/, e.g.
   // "v1_6_4". Several application versions may share one revision.
   string schema_revision = 3;
-  // Fully qualified name of the message one step of a conversation decodes as.
+  // Fully qualified name of the message one step of a conversation decodes
+  // as. Empty for a revision of JSON records, whose record option selects the
+  // message of each record.
   string step_message = 4;
   // Fully qualified name of the message a conversation's metadata decodes as.
   string metadata_message = 5;
   // Lowercase hex SHA-256 of the vendor executable the revision's descriptors
-  // were printed from.
+  // were printed from. Empty for a revision written from the vendor's logs.
   string source_sha256 = 6;
+  // The revision also reads the logs of every later application version, up
+  // to the vendor's next entry. Only for a revision of JSON records, which is
+  // read tolerantly and reports the keys it does not know.
+  bool later_versions = 7;
 }
