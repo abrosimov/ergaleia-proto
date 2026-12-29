@@ -11,7 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 	"golang.org/x/mod/modfile"
 	"google.golang.org/protobuf/types/descriptorpb"
 
@@ -33,7 +33,7 @@ go 1.27.5
 toolchain go1.27.6
 
 require (
-	go.yaml.in/yaml/v3 v3.0.5
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/mod v0.44.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -426,6 +426,19 @@ inputs:
 			if gotOut := decodeTemplate(t, got).Plugins[0].Out; gotOut != out {
 				t.Errorf("out %q came back as %q", out, gotOut)
 			}
+		}
+	})
+
+	t.Run("a plain scalar with spaces that runs past 80 columns is written on one line", func(t *testing.T) {
+		long := strings.TrimSpace(strings.Repeat("word ", 40))
+		template := "version: v2\nmanaged:\n  override:\n    - file_option: go_package_prefix\n      value: example.com/old\n" +
+			"plugins:\n  - remote: r\n    out: .\n    strategy: " + long + "\n"
+
+		got, problems := goTemplateOf(template, "v0.4.0", "X")
+
+		requireNoProblems(t, problems)
+		if want := "    strategy: " + long + "\n"; !strings.Contains(string(got), want) {
+			t.Errorf("output does not hold the scalar on one line, want %q in:\n%s", want, got)
 		}
 	})
 
