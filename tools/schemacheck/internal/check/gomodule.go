@@ -24,7 +24,11 @@ const (
 	moduleOption    = "module="
 )
 
-var majorSuffix = regexp.MustCompile(`^v([2-9]|[1-9][0-9]+)$`)
+var majorSuffix *regexp.Regexp
+
+func init() {
+	majorSuffix = regexp.MustCompile(`^v([2-9]|[1-9][0-9]+)$`)
+}
 
 // ModulePath leaves majors 0 and 1 without a suffix, as Go's semantic import versioning requires.
 func ModulePath(v Version) string {
