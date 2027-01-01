@@ -54,7 +54,7 @@ jobs:
           cache: false
 
       - name: Set up Task
-        uses: abrosimov/.github/.github/actions/setup-task@7b4d4bd66f04af1a5f3aa2d8aacfb38835b83ece # master
+        uses: abrosimov/.github/.github/actions/setup-task@f5c932d9e60b693a6c87adad12753609d120440b # master
 
       - name: Compute the version
         id: version
@@ -74,7 +74,7 @@ jobs:
     if: needs.version.outputs.version != 'none' && needs.version.outputs.tagged != 'true'
     permissions:
       contents: write # push the release tag
-    uses: abrosimov/.github/.github/workflows/release-proto-go.yml@7b4d4bd66f04af1a5f3aa2d8aacfb38835b83ece # master
+    uses: abrosimov/.github/.github/workflows/release-proto-go.yml@f5c932d9e60b693a6c87adad12753609d120440b # master
     with:
       version: ${{ needs.version.outputs.version }}
       ref: ${{ needs.version.outputs.ref }}
@@ -88,7 +88,7 @@ jobs:
     if: needs.version.outputs.version != 'none'
     permissions:
       contents: read
-    uses: abrosimov/.github/.github/workflows/release-python.yml@7b4d4bd66f04af1a5f3aa2d8aacfb38835b83ece # master
+    uses: abrosimov/.github/.github/workflows/release-python.yml@f5c932d9e60b693a6c87adad12753609d120440b # master
     with:
       version: ${{ needs.version.outputs.version }}
       ref: ${{ needs.version.outputs.ref }}
